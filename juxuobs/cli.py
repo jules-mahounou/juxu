@@ -117,6 +117,8 @@ def main():
     h = sub.add_parser("hits", help="services trouves, tries par gravite")
     h.add_argument("--port", type=int); h.add_argument("--vuln", action="store_true")
     h.add_argument("--search")
+    ho = sub.add_parser("host", help="detail d'une IP (ports + CVE + geo)")
+    ho.add_argument("ip")
     sub.add_parser("risk", help="liste priorisee (le plus dangereux d'abord)")
     sub.add_parser("report", help="genere report.html")
     sub.add_parser("watch", help="suit le journal en direct")
@@ -173,6 +175,8 @@ def main():
             report.status(c)
         elif a.cmd == "hits":
             report.hits(c, a)
+        elif a.cmd == "host":
+            report.host(c, a.ip)
         elif a.cmd == "risk":
             report.risk(c)
         elif a.cmd == "report":

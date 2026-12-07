@@ -135,7 +135,8 @@ PAGE = r"""<!doctype html><html lang="fr"><head><meta charset="utf-8">
  const TABS={
    hosts:{label:'Hotes actifs', n:d=>d.hosts.length,
      cols:['IP','Ville','Operateur','Ports','CVE','Risque'],
-     rows:d=>d.hosts.map(h=>[h.ip,h.city,h.org,h.ports.join(', '),h.ncve,
+     rows:d=>d.hosts.map(h=>[h.ip,h.city,h.org,h.ports.join(', '),
+        h.vulns.length?h.vulns.join(', '):'—',
         H(`<span class="${h.level}">${h.level}</span>`)])},
    domains:{label:'Domaines .bj', n:d=>d.domains.length,
      cols:['Domaine','IP','Cert. expire (CT)'],

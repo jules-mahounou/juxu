@@ -78,6 +78,35 @@ def hits(c, a):
         print(line)
 
 
+def host(c, ip):
+    """Détail complet d'une IP : ports, CVE (triées par gravité), geo."""
+    row = c.execute("SELECT ports,cpes,hostnames,vulns FROM hosts WHERE ip=?",
+                    (ip,)).fetchone()
+    if not row:
+        print(f"{ip} : inconnue (pas encore scannée, ou aucune donnée).")
+        return
+    ports, cpes, hostnames, vulns = row
+    g = c.execute("SELECT city,org FROM geo WHERE ip=?", (ip,)).fetchone()
+    print(f"{ip}" + (f"  —  {g[0]} / {g[1]}" if g else ""))
+    print(f"  ports     : {json.loads(ports)}")
+    if json.loads(cpes):
+        print(f"  logiciels : {json.loads(cpes)}")
+    if json.loads(hostnames):
+        print(f"  hostnames : {json.loads(hostnames)}")
+    vl = json.loads(vulns)
+    if not vl:
+        print("  CVE       : aucune")
+        return
+    idx = _cve_index(c)
+    rows = sorted(((idx.get(v, (0, 0, 0))[2], idx.get(v, (0, 0, 0))[0],
+                    idx.get(v, (0, 0, 0))[1], v) for v in vl), reverse=True)
+    print(f"  CVE ({len(vl)}) :")
+    for kev, cvss, epss, v in rows:
+        tag = "[KEV] " if kev else ""
+        detail = f"CVSS={cvss} EPSS={epss}" if cvss or epss else "(lance 'juxu cve' pour la gravité)"
+        print(f"    {tag}{v}  {detail}")
+
+
 def risk(c):
     """La liste priorisee : le plus dangereux d'abord."""
     print("=== PRIORITE 1 — vulnerabilites activement exploitees (KEV) ===")

@@ -57,6 +57,7 @@ juxu secret rm <id>
 juxu status                 # état du daemon + résumé
 juxu stats
 juxu hits --vuln            # services vulnérables, triés par gravité
+juxu host 102.214.143.14    # détail d'une IP : ports + liste des CVE + geo
 juxu risk                   # la liste priorisée (KEV d'abord)
 juxu report                 # génère report.html (statique)
 juxu serve                  # tableau de bord de veille en direct (http://127.0.0.1:48723)
