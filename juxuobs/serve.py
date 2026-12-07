@@ -14,13 +14,13 @@ sur un port peu banal pour eviter les collisions.
 import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from .core import db, log
+from .core import db, read, log
 
 DEFAULT_PORT = 48723  # volontairement non standard
 
 
 def payload():
-    c = db()
+    c = read()  # lecture seule : ne bloque pas le daemon qui ecrit
     try:
         kev = set(r[0] for r in c.execute("SELECT cve FROM cves WHERE kev=1"))
         cnt = lambda w: c.execute("SELECT COUNT(*) FROM " + w).fetchone()[0]
@@ -130,14 +130,23 @@ class _H(BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):
-        if self.path.startswith("/api/data"):
-            body = json.dumps(payload()).encode()
-            ctype = "application/json"
-        elif self.path == "/" or self.path.startswith("/index"):
-            body = PAGE.encode()
-            ctype = "text/html; charset=utf-8"
-        else:
-            self.send_response(404); self.end_headers(); return
+        try:
+            if self.path.startswith("/api/data"):
+                body = json.dumps(payload()).encode()
+                ctype = "application/json"
+            elif self.path == "/" or self.path.startswith("/index"):
+                body = PAGE.encode()
+                ctype = "text/html; charset=utf-8"
+            else:
+                self.send_response(404); self.end_headers(); return
+        except Exception as e:
+            body = json.dumps({"error": str(e)}).encode()
+            self.send_response(503)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         self.send_response(200)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
@@ -146,6 +155,7 @@ class _H(BaseHTTPRequestHandler):
 
 
 def serve(port=DEFAULT_PORT):
+    db().close()  # garantit que les tables existent (la lecture seule ne cree rien)
     addr = ("127.0.0.1", port)
     log(f"[serve] tableau de bord sur http://127.0.0.1:{port}  (Ctrl-C pour arreter)")
     try:

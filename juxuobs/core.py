@@ -15,6 +15,7 @@ import sqlite3
 import threading
 import urllib.request
 import urllib.error
+from pathlib import Path
 
 # Racine du depot (ce fichier est dans juxuobs/) -> la base reste a cote du code,
 # donc juxu.db ne bouge pas, qu'on lance `juxu` ou la tache de fond.
@@ -43,9 +44,10 @@ def log(msg):
 
 
 def db():
-    """Ouvre la base et garantit que toutes les tables existent."""
+    """Ouvre la base en ecriture et garantit que toutes les tables existent."""
     c = sqlite3.connect(DB, timeout=30)
     c.execute("PRAGMA journal_mode=WAL")
+    c.execute("PRAGMA busy_timeout=8000")
     c.executescript("""
     CREATE TABLE IF NOT EXISTS ranges(
         cidr TEXT PRIMARY KEY, done INTEGER DEFAULT 0);
@@ -81,6 +83,15 @@ def db():
         checked_at TEXT);
     """)
     c.commit()
+    return c
+
+
+def read():
+    """Connexion LECTURE SEULE : ne cree rien, ne prend pas de verrou d'ecriture.
+    A utiliser partout ou on ne fait que lire (ex. le serveur de veille)."""
+    uri = Path(DB).as_uri() + "?mode=ro"
+    c = sqlite3.connect(uri, uri=True, timeout=8)
+    c.execute("PRAGMA busy_timeout=8000")
     return c
 
 
