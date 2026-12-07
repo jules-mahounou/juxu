@@ -19,11 +19,16 @@ juxu serve --port 50001    # autre port
 (KEV), orange = vulnérable, bleu = actif. Clic = détails (IP, ville, opérateur,
 ports, CVE).
 
-**Les tables (Grid.js).** Sous la carte, des onglets, chacun avec une table
+**Interface.** Dark monochrome, avec une **barre latérale** (Carte, puis les
+données, puis la config) — le même langage visuel que l'admin xyd.
+
+**Les tables (Grid.js).** Chaque entrée de la barre latérale ouvre une table
 **triable, cherchable et paginée** :
-- **Hôtes actifs** — IP, ville, opérateur, ports, nombre de CVE, niveau de risque.
+- **Hôtes actifs** — IP, ville, opérateur, ports, un **compteur de CVE** coloré
+  (rouge = KEV, orange = vulnérable), niveau de risque. **Clic sur l'IP** →
+  panneau de détail avec la **liste complète des CVE** triées par gravité.
 - **Domaines .bj** — nom, IP, date d'expiration du certificat vue en CT.
-- **Certificats KO**, **Email usurpable**, **Fuites GitHub**.
+- **Certificats KO**, **Email usurpable**, **Fuites GitHub**, **Clés / secrets**.
 
 **Note.** La page charge Leaflet, les tuiles OpenStreetMap et Grid.js depuis
 Internet (côté navigateur) : il faut une connexion pour l'afficher. Les données,
