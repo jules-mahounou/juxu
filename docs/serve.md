@@ -17,8 +17,14 @@ juxu serve --port 50001    # autre port
 
 **La carte.** Marqueurs colorés par gravité : rouge = CVE activement exploitée
 (KEV), orange = vulnérable, bleu = actif. Clic = détails (IP, ville, opérateur,
-ports, CVE). Sous la carte : certificats à problème, domaines usurpables, fuites.
+ports, CVE).
 
-**Note.** La carte charge Leaflet + les tuiles OpenStreetMap depuis Internet
-(côté navigateur) : il faut donc une connexion pour l'afficher. Les données,
+**Les tables (Grid.js).** Sous la carte, des onglets, chacun avec une table
+**triable, cherchable et paginée** :
+- **Hôtes actifs** — IP, ville, opérateur, ports, nombre de CVE, niveau de risque.
+- **Domaines .bj** — nom, IP, date d'expiration du certificat vue en CT.
+- **Certificats KO**, **Email usurpable**, **Fuites GitHub**.
+
+**Note.** La page charge Leaflet, les tuiles OpenStreetMap et Grid.js depuis
+Internet (côté navigateur) : il faut une connexion pour l'afficher. Les données,
 elles, viennent de ta base locale.
