@@ -1,0 +1,153 @@
+"""
+CLI unifiee de juxu + pipeline de fond (daemon).
+
+Tout passe par une seule commande `juxu <sous-commande>`. Le daemon enchaine
+les modules PASSIFS en boucle et refait une passe chaque semaine (les sources se
+rafraichissent a ce rythme). Le module tls (handshake) et le module leaks (jeton
+GitHub) sont inclus mais clairement signales.
+"""
+
+import os
+import time
+import argparse
+import subprocess
+
+from .core import db, log, LOG, BASE
+from . import ipscan, ct, dnsx, tls, cve, leaks, report
+
+RESCAN_DAYS = 7
+
+
+def _pipeline(workers=10, with_tls=True):
+    """Une passe complete, chaque module protege : un echec n'arrete pas le reste."""
+    c = db()
+    for nom, fn in [
+        ("ranges", lambda: ipscan.fetch_ranges(c)),
+        ("ip",     lambda: ipscan.scan(c, workers=workers)),
+        ("ct",     lambda: ct.discover(c)),
+        ("dns",    lambda: dnsx.posture(c)),
+        ("tls",    lambda: tls.audit(c)) if with_tls else ("tls", lambda: None),
+        ("cve",    lambda: cve.enrich(c)),
+        ("leaks",  lambda: leaks.hunt(c)),
+    ]:
+        try:
+            fn()
+        except KeyboardInterrupt:
+            log("Interrompu."); c.close(); raise
+        except Exception as e:
+            log(f"[{nom}] erreur ignoree: {e}")
+    c.close()
+
+
+def run_daemon(workers):
+    log("Service juxu (observatoire) demarre.")
+    while True:
+        try:
+            _pipeline(workers=workers)
+            log(f"Passe complete. Prochaine passe dans {RESCAN_DAYS} jours.")
+            time.sleep(RESCAN_DAYS * 86400)
+            c = db(); c.execute("UPDATE ranges SET done=0"); c.commit(); c.close()
+        except KeyboardInterrupt:
+            log("Daemon arrete."); return
+        except Exception as e:
+            log(f"Erreur daemon: {e} — nouvel essai dans 1 h.")
+            time.sleep(3600)
+
+
+def _watch():
+    print(f"Suivi de {LOG} (Ctrl-C pour quitter)\n")
+    while not os.path.exists(LOG):
+        time.sleep(0.5)
+    with open(LOG, "r", encoding="utf-8", errors="replace") as f:
+        f.seek(0, 2)
+        try:
+            while True:
+                line = f.readline()
+                if line:
+                    print(line, end="", flush=True)
+                else:
+                    time.sleep(0.5)
+        except KeyboardInterrupt:
+            pass
+
+
+def _upgrade():
+    print(f"git pull dans {BASE} ...")
+    subprocess.run(["git", "-C", BASE, "pull"])
+
+
+def main():
+    p = argparse.ArgumentParser(
+        prog="juxu",
+        description="Observatoire (passif) de la surface d'attaque du Benin.")
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    sub.add_parser("ranges", help="[ip] prefixes du Benin (RIPEstat)")
+    s = sub.add_parser("scan", help="[ip] enrichit chaque IP (InternetDB)")
+    s.add_argument("--cidr"); s.add_argument("--workers", type=int, default=10)
+    s.add_argument("--max", type=int)
+
+    cp = sub.add_parser("ct", help="[ct] decouvre les domaines .bj (crt.sh)")
+    cp.add_argument("--query", default="%.bj", help="ex: %%.gouv.bj")
+    sub.add_parser("email", help="[dns] posture MX/SPF/DMARC des domaines")
+    sub.add_parser("tls", help="[tls] hygiene des certificats (handshake leger)")
+    sub.add_parser("cve", help="[cve] gravite via CVEDB (CVSS/EPSS/KEV)")
+    lk = sub.add_parser("leaks", help="[leaks] secrets .bj sur GitHub (jeton requis)")
+    lk.add_argument("--domain", help="cible un domaine precis, ex: exemple.bj")
+
+    d = sub.add_parser("daemon", help="pipeline complet en boucle (service de fond)")
+    d.add_argument("--workers", type=int, default=10)
+
+    sub.add_parser("stats", help="resume chiffre")
+    sub.add_parser("status", help="etat du daemon + resume")
+    h = sub.add_parser("hits", help="services trouves, tries par gravite")
+    h.add_argument("--port", type=int); h.add_argument("--vuln", action="store_true")
+    h.add_argument("--search")
+    sub.add_parser("risk", help="liste priorisee (le plus dangereux d'abord)")
+    sub.add_parser("report", help="genere report.html")
+    sub.add_parser("watch", help="suit le journal en direct")
+    sub.add_parser("upgrade", help="met a jour juxu (git pull)")
+
+    a = p.parse_args()
+
+    if a.cmd == "watch":
+        _watch(); return
+    if a.cmd == "upgrade":
+        _upgrade(); return
+    if a.cmd == "daemon":
+        run_daemon(a.workers); return
+
+    c = db()
+    try:
+        if a.cmd == "ranges":
+            ipscan.fetch_ranges(c)
+        elif a.cmd == "scan":
+            if c.execute("SELECT COUNT(*) FROM ranges").fetchone()[0] == 0:
+                ipscan.fetch_ranges(c)
+            ipscan.scan(c, [a.cidr] if a.cidr else None, a.workers, a.max)
+        elif a.cmd == "ct":
+            ct.discover(c, a.query)
+        elif a.cmd == "email":
+            dnsx.posture(c)
+        elif a.cmd == "tls":
+            tls.audit(c)
+        elif a.cmd == "cve":
+            cve.enrich(c)
+        elif a.cmd == "leaks":
+            leaks.hunt(c, a.domain)
+        elif a.cmd == "stats":
+            report.stats(c)
+        elif a.cmd == "status":
+            report.status(c)
+        elif a.cmd == "hits":
+            report.hits(c, a)
+        elif a.cmd == "risk":
+            report.risk(c)
+        elif a.cmd == "report":
+            report.html(c)
+    finally:
+        c.close()
+
+
+if __name__ == "__main__":
+    main()
