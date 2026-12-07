@@ -3,6 +3,10 @@ juxu.db
 juxu.db-wal
 juxu.db-shm
 juxu.log
+report.html
+
+# Coffre a cles API : NE JAMAIS versionner
+secrets.json
 
 __pycache__/
 *.pyc

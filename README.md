@@ -23,6 +23,7 @@ collecteur autonome, qui tourne en arrière-plan et remplit sa propre base.
 | `leaks` | secrets `.bj` sur GitHub (défensif) | API GitHub (jeton) | [doc](docs/leaks.md) |
 | `report` | stats, risk, rapport HTML | base locale | [doc](docs/report.md) |
 | `serve` | tableau de bord de veille en direct | base locale | [doc](docs/serve.md) |
+| `vault` | coffre à clés API (multi-comptes, bascule auto) | `secrets.json` | [doc](docs/secrets.md) |
 
 > **Cadre légal.** Tout est **passif** : lecture de catalogues publics, aucun
 > contact avec les cibles — **sauf le module `tls`**, qui ouvre un handshake HTTPS
@@ -45,7 +46,12 @@ juxu ct                     # domaines .bj (crt.sh)
 juxu email                  # posture MX/SPF/DMARC
 juxu tls                    # hygiène des certificats
 juxu cve                    # gravité des CVE (CVSS/EPSS/KEV)
-juxu leaks                  # fuites GitHub (nécessite GITHUB_TOKEN)
+juxu leaks                  # fuites GitHub (nécessite une clé — voir secret)
+
+# Clés API (GitHub, Shodan...) : multi-comptes, bascule auto si une expire
+juxu secret add --label perso --token ghp_xxx
+juxu secret list
+juxu secret rm <id>
 
 # Restitution
 juxu status                 # état du daemon + résumé

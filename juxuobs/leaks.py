@@ -9,17 +9,19 @@ USAGE STRICTEMENT DEFENSIF : permettre a une organisation de decouvrir SA propre
 fuite et de la colmater (revoquer la cle, nettoyer l'historique). Ce module
 n'exfiltre rien : il ne liste que l'URL publique du fichier deja expose.
 
-Necessite un jeton GitHub (la recherche de code l'exige), lu dans la variable
-d'environnement GITHUB_TOKEN. Sans jeton, le module s'abstient proprement.
+Les cles GitHub sont gerees par le coffre (`vault`) : plusieurs comptes
+possibles, avec bascule automatique si l'une expire ou atteint son quota.
+Ajoute-les avec `juxu secret add` ou l'onglet du dashboard.
 """
 
-import os
+import urllib.parse
+import urllib.error
 
-from .core import db, log, http_json, now
+from .core import log, http_json, now
+from . import vault
 
 API = "https://api.github.com/search/code?q={}&per_page=20"
 
-# Motifs de recherche (qualifieurs GitHub). On reste sur les fichiers de config.
 PATTERNS = [
     ".bj filename:.env",
     ".bj DB_PASSWORD",
@@ -27,24 +29,45 @@ PATTERNS = [
 ]
 
 
+def _search(q, toks):
+    """Essaie chaque cle jusqu'a ce qu'une reponde. Renvoie le JSON ou None."""
+    url = API.format(urllib.parse.quote(q))
+    for kid, tok in toks:
+        headers = {"Authorization": f"Bearer {tok}",
+                   "Accept": "application/vnd.github+json"}
+        try:
+            d = http_json(url, headers=headers, timeout=20, retries=0)
+            vault.mark("github", kid, "ok")
+            return d
+        except urllib.error.HTTPError as e:
+            if e.code == 401:
+                vault.mark("github", kid, "expiree/invalide")
+                log("[leaks] une cle est expiree/invalide -> bascule sur la suivante.")
+                continue
+            if e.code in (403, 429):
+                vault.mark("github", kid, "quota atteint")
+                log("[leaks] une cle a atteint son quota -> bascule sur la suivante.")
+                continue
+            raise
+        except Exception as e:
+            log(f"[leaks] erreur reseau sur une cle: {e}")
+            continue
+    return None
+
+
 def hunt(c, extra_query=None):
-    token = os.environ.get("GITHUB_TOKEN")
-    if not token:
-        log("[leaks] GITHUB_TOKEN absent — module ignore. "
-            "Cree un jeton (scope public_repo) et exporte GITHUB_TOKEN pour l'activer.")
+    toks = vault.tokens("github")
+    if not toks:
+        log("[leaks] aucune cle GitHub. Ajoute-en une : "
+            "'juxu secret add --label perso --token ghp_...' ou via l'onglet du dashboard.")
         return 0
-    headers = {"Authorization": f"Bearer {token}",
-               "Accept": "application/vnd.github+json"}
     queries = list(PATTERNS) + ([extra_query] if extra_query else [])
     found = 0
     for q in queries:
-        import urllib.parse
-        url = API.format(urllib.parse.quote(q))
-        try:
-            d = http_json(url, headers=headers, timeout=20, retries=1)
-        except Exception as e:
-            log(f"[leaks] echec recherche '{q}': {e}")
-            continue
+        d = _search(q, toks)
+        if d is None:
+            log("[leaks] aucune cle valide pour l'instant — recherche interrompue.")
+            break
         for it in d.get("items", []):
             repo = it.get("repository", {}).get("full_name", "?")
             path = it.get("path", "?")

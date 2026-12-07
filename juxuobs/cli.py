@@ -13,7 +13,7 @@ import argparse
 import subprocess
 
 from .core import db, log, LOG, BASE
-from . import ipscan, ct, dnsx, tls, cve, leaks, geo, report, serve
+from . import ipscan, ct, dnsx, tls, cve, leaks, geo, report, serve, vault
 
 RESCAN_DAYS = 7
 
@@ -99,6 +99,16 @@ def main():
     sv = sub.add_parser("serve", help="tableau de bord de veille en direct (serveur local)")
     sv.add_argument("--port", type=int, default=serve.DEFAULT_PORT)
 
+    sec = sub.add_parser("secret", help="gerer les cles API (GitHub, Shodan...)")
+    ss = sec.add_subparsers(dest="seccmd", required=True)
+    sa = ss.add_parser("add", help="ajouter une cle")
+    sa.add_argument("--service", default="github")
+    sa.add_argument("--label", required=True)
+    sa.add_argument("--token", required=True)
+    ss.add_parser("list", help="lister les cles (masquees)")
+    sr = ss.add_parser("rm", help="supprimer une cle par son id")
+    sr.add_argument("id")
+
     d = sub.add_parser("daemon", help="pipeline complet en boucle (service de fond)")
     d.add_argument("--workers", type=int, default=10)
 
@@ -122,6 +132,20 @@ def main():
         run_daemon(a.workers); return
     if a.cmd == "serve":
         serve.serve(a.port); return
+    if a.cmd == "secret":
+        if a.seccmd == "add":
+            vault.add(a.service, a.label, a.token); print("cle ajoutee.")
+        elif a.seccmd == "rm":
+            vault.remove(a.id); print("cle supprimee.")
+        else:
+            ks = vault.listing()
+            if not ks:
+                print("aucune cle. Ajoute-en une : "
+                      "juxu secret add --label perso --token ghp_...")
+            for k in ks:
+                print(f"  [{k['id']}] {k['service']:8} {k['label']:20} "
+                      f"{k['token']:14} statut={k['status']}")
+        return
 
     c = db()
     try:

@@ -14,6 +14,7 @@ import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from .core import db, read, log
+from . import vault
 
 DEFAULT_PORT = 48723  # volontairement non standard
 
@@ -62,7 +63,7 @@ def payload():
             "SELECT repo,path,url FROM leaks LIMIT 2000")]
         return {"kpis": kpis, "points": points, "hosts": hosts,
                 "domains": domains, "certs": certs, "mails": mails,
-                "leaks": leaks}
+                "leaks": leaks, "secrets": vault.listing(masked=True)}
     finally:
         c.close()
 
@@ -91,6 +92,12 @@ PAGE = r"""<!doctype html><html lang="fr"><head><meta charset="utf-8">
  .tab.on{background:#2a3340;color:#fff;border-color:#3a4656}
  .kev{color:#ff5d5d;font-weight:600}.vuln{color:#ffb020;font-weight:600}.ok{color:#4f9bff}
  a{color:#6ea8ff}
+ table.plain{border-collapse:collapse;width:100%;max-width:780px}
+ .plain th,.plain td{border-bottom:1px solid #262c36;padding:.4rem .6rem;text-align:left;font-size:.85rem}
+ .plain th{color:#8b94a3}
+ #addf select,#addf input{background:#1b2027;color:#e6e6e6;border:1px solid #262c36;border-radius:6px;padding:.35rem .5rem}
+ #addf button,.rm{background:#2a3340;color:#fff;border:1px solid #3a4656;border-radius:6px;padding:.35rem .7rem;cursor:pointer}
+ .rm{background:#3a2330;border-color:#5a2a3a}
  /* theme sombre pour Grid.js */
  .gridjs-container{color:#e6e6e6;width:100%}
  .gridjs-wrapper,.gridjs-footer,.gridjs-head{background:#0f1115;border-color:#262c36;box-shadow:none}
@@ -144,17 +151,42 @@ PAGE = r"""<!doctype html><html lang="fr"><head><meta charset="utf-8">
      rows:d=>d.leaks.map(x=>[x.repo+'/'+x.path,H(`<a href="${x.url}" target="_blank">ouvrir</a>`)])},
  };
 
+ function esc(s){return (s||'').replace(/[<>&"]/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;'}[c]))}
  function drawTabs(){
-   document.getElementById('tabs').innerHTML=Object.keys(TABS).map(k=>
-     `<div class="tab ${k===current?'on':''}" data-k="${k}">${TABS[k].label} (${TABS[k].n(DATA)})</div>`).join('');
+   const keys=[...Object.keys(TABS),'secrets'];
+   const lbl=k=>k==='secrets'?`Cles / secrets (${(DATA.secrets||[]).length})`:`${TABS[k].label} (${TABS[k].n(DATA)})`;
+   document.getElementById('tabs').innerHTML=keys.map(k=>
+     `<div class="tab ${k===current?'on':''}" data-k="${k}">${lbl(k)}</div>`).join('');
    document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{current=t.dataset.k;drawTabs();drawGrid()});
  }
  function drawGrid(){
+   const el=document.getElementById('grid');
+   if(current==='secrets'){grid=null;drawSecrets(el);return;}
    const t=TABS[current], cfg={columns:t.cols,data:t.rows(DATA),
      search:true,sort:true,pagination:{limit:15},
      language:{search:{placeholder:'Rechercher...'},pagination:{previous:'<',next:'>',showing:'',results:()=>''}}};
    if(grid){grid.updateConfig(cfg).forceRender();}
-   else{grid=new gridjs.Grid(cfg);grid.render(document.getElementById('grid'));}
+   else{el.innerHTML='';grid=new gridjs.Grid(cfg);grid.render(el);}
+ }
+ function drawSecrets(el){
+   const list=(DATA.secrets||[]);
+   const rows=list.length?list.map(s=>`<tr><td>${esc(s.service)}</td><td>${esc(s.label)}</td><td>${esc(s.token)}</td><td>${esc(s.status)}</td><td><button class="rm" data-id="${s.id}">suppr</button></td></tr>`).join(''):'<tr><td colspan="5" style="color:#8b94a3">Aucune cle enregistree.</td></tr>';
+   el.innerHTML=`<table class="plain"><tr><th>Service</th><th>Label</th><th>Cle</th><th>Statut</th><th></th></tr>${rows}</table>
+     <h3 style="margin-top:1rem">Ajouter une cle</h3>
+     <form id="addf" style="display:flex;gap:.5rem;flex-wrap:wrap;align-items:center">
+       <select id="svc"><option value="github">github</option><option value="shodan">shodan</option></select>
+       <input id="lbl" placeholder="label (ex: compte perso)">
+       <input id="tok" type="password" size="42" placeholder="jeton (ghp_...)">
+       <button>Ajouter</button>
+     </form>
+     <p class="legend" style="margin-top:.6rem">Les cles restent sur ta machine (secrets.json, non versionne) et ne sont envoyees qu'a ce serveur local. Si une cle expire ou atteint son quota, juxu bascule automatiquement sur la suivante.</p>`;
+   document.getElementById('addf').onsubmit=async e=>{e.preventDefault();
+     const tok=document.getElementById('tok').value.trim();if(!tok)return;
+     await fetch('/api/secret/add',{method:'POST',body:JSON.stringify({service:document.getElementById('svc').value,label:document.getElementById('lbl').value,token:tok})});
+     await refresh();current='secrets';drawTabs();drawGrid();};
+   el.querySelectorAll('.rm').forEach(b=>b.onclick=async()=>{
+     await fetch('/api/secret/rm',{method:'POST',body:JSON.stringify({id:b.dataset.id})});
+     await refresh();current='secrets';drawTabs();drawGrid();});
  }
  function drawMap(){
    layer.clearLayers();
@@ -163,15 +195,17 @@ PAGE = r"""<!doctype html><html lang="fr"><head><meta charset="utf-8">
     .bindPopup(`<b>${p.ip}</b><br>${p.city||''} - ${p.org||''}<br>ports: ${p.ports.join(', ')}`
       +(p.vulns.length?`<br>CVE: ${p.vulns.slice(0,5).join(', ')}`:'')).addTo(layer)});
  }
- async function refresh(){
+ async function refresh(auto){
    DATA=await (await fetch('/api/data')).json();const k=DATA.kpis;
    document.getElementById('kpis').innerHTML=
      tile('actifs',k.actives)+tile('domaines',k.domaines)+tile('KEV',k.kev,'red')
      +tile('certifs KO',k.certs_ko,'orange')+tile('usurpables',k.usurpables,'orange')
      +tile('fuites',k.fuites,'red');
-   drawMap();drawTabs();drawGrid();
+   drawMap();drawTabs();
+   // en auto-refresh, on ne redessine pas l'onglet secrets (pour ne pas effacer le formulaire en cours de saisie)
+   if(!(auto&&current==='secrets'))drawGrid();
  }
- refresh();setInterval(refresh,20000);
+ refresh();setInterval(()=>refresh(true),20000);
 </script></body></html>"""
 
 
@@ -199,6 +233,34 @@ class _H(BaseHTTPRequestHandler):
             return
         self.send_response(200)
         self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_POST(self):
+        try:
+            ln = int(self.headers.get("Content-Length", 0))
+            data = json.loads(self.rfile.read(ln) or b"{}")
+            if self.path == "/api/secret/add":
+                tok = (data.get("token") or "").strip()
+                if tok:
+                    vault.add(data.get("service", "github"),
+                              data.get("label", ""), tok)
+            elif self.path == "/api/secret/rm":
+                vault.remove(data.get("id"))
+            else:
+                self.send_response(404); self.end_headers(); return
+            body = b'{"ok":true}'
+        except Exception as e:
+            body = json.dumps({"error": str(e)}).encode()
+            self.send_response(500)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
