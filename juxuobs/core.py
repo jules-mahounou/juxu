@@ -47,7 +47,7 @@ def db():
     """Ouvre la base en ecriture et garantit que toutes les tables existent."""
     c = sqlite3.connect(DB, timeout=30)
     c.execute("PRAGMA journal_mode=WAL")
-    c.execute("PRAGMA busy_timeout=8000")
+    c.execute("PRAGMA busy_timeout=15000")
     c.executescript("""
     CREATE TABLE IF NOT EXISTS ranges(
         cidr TEXT PRIMARY KEY, done INTEGER DEFAULT 0);
@@ -91,7 +91,7 @@ def read():
     A utiliser partout ou on ne fait que lire (ex. le serveur de veille)."""
     uri = Path(DB).as_uri() + "?mode=ro"
     c = sqlite3.connect(uri, uri=True, timeout=8)
-    c.execute("PRAGMA busy_timeout=8000")
+    c.execute("PRAGMA busy_timeout=15000")
     return c
 
 
@@ -105,7 +105,12 @@ def _request(url, headers=None, timeout=20, retries=2, data=None):
             req = urllib.request.Request(url, headers=h, data=data)
             return urllib.request.urlopen(req, timeout=timeout).read()
         except urllib.error.HTTPError as e:
-            # 404/403/401 sont definitifs : on remonte tels quels
+            # 5xx = serveur surcharge (ex. crt.sh 502) -> on reessaie.
+            # 4xx (404/403/401...) = definitif -> on remonte tel quel.
+            if e.code >= 500 and attempt < retries:
+                last = e
+                time.sleep(3 * (attempt + 1))
+                continue
             raise
         except (urllib.error.URLError, TimeoutError, OSError, ssl.SSLError) as e:
             last = e

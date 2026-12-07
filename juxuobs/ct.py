@@ -18,9 +18,9 @@ def discover(c, query="%.bj", timeout=90):
     url = CRT.format(query.replace("%", "%25"))
     log(f"[ct] interrogation de crt.sh pour '{query}' (peut etre long)...")
     try:
-        rows = http_json(url, timeout=timeout, retries=1)
+        rows = http_json(url, timeout=timeout, retries=4)
     except Exception as e:
-        log(f"[ct] echec crt.sh: {e}")
+        log(f"[ct] echec crt.sh ({e}) — crt.sh est souvent surcharge, on reessaiera a la prochaine passe.")
         return 0
     seen = {}
     for r in rows:

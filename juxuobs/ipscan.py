@@ -72,22 +72,24 @@ def scan(c, cidrs=None, workers=10, limit=None):
         log(f"[ip] bloc {cidr} : {len(pending)} IP a tester")
         had_later = reached = False
         for batch in _chunks(pending, 500):
+            # 1) toutes les requetes reseau, SANS toucher a la base (pas de verrou)
             try:
                 with ThreadPoolExecutor(max_workers=workers) as ex:
-                    for ip, (status, d) in zip(batch, ex.map(_query, batch)):
-                        if status == "later":
-                            had_later = True
-                        else:
-                            _record(c, ip, status, d); done_ips.add(ip)
-                            if status == "data":
-                                hits += 1
-                                v = d.get("vulns", [])
-                                log(f"  [+] {ip} ports={d.get('ports')}"
-                                    + (f" CVE={v[:3]}" if v else ""))
-                        processed += 1
+                    results = list(zip(batch, ex.map(_query, batch)))
             except KeyboardInterrupt:
-                c.commit(); log("[ip] interrompu — progression sauvegardee.")
-                return
+                log("[ip] interrompu — progression sauvegardee."); return
+            # 2) ecriture courte : le verrou n'est tenu que le temps des INSERT
+            for ip, (status, d) in results:
+                if status == "later":
+                    had_later = True
+                else:
+                    _record(c, ip, status, d); done_ips.add(ip)
+                    if status == "data":
+                        hits += 1
+                        v = d.get("vulns", [])
+                        log(f"  [+] {ip} ports={d.get('ports')}"
+                            + (f" CVE={v[:3]}" if v else ""))
+                processed += 1
             c.commit()
             if limit and processed >= limit:
                 reached = True; break
