@@ -1,0 +1,8 @@
+# Base de donnees et journal generes localement
+juxu.db
+juxu.db-wal
+juxu.db-shm
+juxu.log
+
+__pycache__/
+*.pyc
