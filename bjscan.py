@@ -194,6 +194,55 @@ def cmd_hits(c, a):
         print(line)
 
 
+def cmd_status(c):
+    tot = c.execute("SELECT COUNT(*) FROM hosts").fetchone()[0]
+    act = c.execute("SELECT COUNT(*) FROM hosts WHERE has_data=1").fetchone()[0]
+    vul = c.execute("SELECT COUNT(*) FROM hosts "
+                    "WHERE has_data=1 AND vulns!='[]'").fetchone()[0]
+    nb  = c.execute("SELECT COUNT(*) FROM ranges").fetchone()[0]
+    todo = c.execute("SELECT COUNT(*) FROM ranges WHERE done=0").fetchone()[0]
+    last = c.execute("SELECT MAX(checked_at) FROM hosts").fetchone()[0]
+    # Daemon vivant ? heuristique via la fraicheur du journal.
+    try:
+        age = time.time() - os.path.getmtime(LOG)
+        if age < 600:
+            etat = f"actif (journal il y a {int(age)} s)"
+        else:
+            etat = f"au repos (journal il y a {int(age // 60)} min)"
+    except OSError:
+        etat = "inconnu (pas encore de journal)"
+    print("juxu — etat du collecteur")
+    print(f"  Daemon            : {etat}")
+    print(f"  Blocs scannes     : {nb - todo}/{nb}")
+    print(f"  IP traitees       : {tot}")
+    print(f"  IP actives        : {act}")
+    print(f"  IP avec CVE connue: {vul}")
+    print(f"  Derniere activite : {last or '—'}")
+
+
+def cmd_watch():
+    print(f"Suivi de {LOG} (Ctrl-C pour quitter)\n")
+    while not os.path.exists(LOG):
+        time.sleep(0.5)
+    with open(LOG, "r", encoding="utf-8", errors="replace") as f:
+        f.seek(0, 2)
+        try:
+            while True:
+                line = f.readline()
+                if line:
+                    print(line, end="", flush=True)
+                else:
+                    time.sleep(0.5)
+        except KeyboardInterrupt:
+            pass
+
+
+def cmd_upgrade():
+    import subprocess
+    print(f"git pull dans {BASE} ...")
+    subprocess.run(["git", "-C", BASE, "pull"])
+
+
 def main():
     p = argparse.ArgumentParser(
         prog="bjscan",
@@ -211,6 +260,9 @@ def main():
     d.add_argument("--workers", type=int, default=10)
 
     sub.add_parser("stats", help="resume de la base")
+    sub.add_parser("status", help="etat du daemon + resume")
+    sub.add_parser("watch", help="suit le journal en direct")
+    sub.add_parser("upgrade", help="met a jour juxu (git pull)")
 
     h = sub.add_parser("hits", help="liste les services trouves (le filtre Benin)")
     h.add_argument("--port", type=int, help="seulement ce port ouvert")
@@ -229,6 +281,12 @@ def main():
         run_daemon(a.workers)
     elif a.cmd == "stats":
         c = db(); cmd_stats(c); c.close()
+    elif a.cmd == "status":
+        c = db(); cmd_status(c); c.close()
+    elif a.cmd == "watch":
+        cmd_watch()
+    elif a.cmd == "upgrade":
+        cmd_upgrade()
     elif a.cmd == "hits":
         c = db(); cmd_hits(c, a); c.close()
 

@@ -25,24 +25,32 @@ Un pipeline en trois briques, qui ne lit que des **catalogues publics** :
 
 ## Prérequis
 
-Python 3 uniquement. **Aucune dépendance externe** (tout est dans la
-bibliothèque standard). Rien à `pip install`.
+Python 3 uniquement. **Aucune dépendance externe** (le code n'utilise que la
+bibliothèque standard). Les installeurs ci-dessous ajoutent en plus la commande
+`juxu` via `pip install -e .`.
 
-## Utilisation manuelle
+## La commande `juxu`
+
+Une fois installé (voir plus bas), la commande `juxu` est disponible partout :
 
 ```bash
-python bjscan.py ranges                         # 1. plages du Bénin (RIPEstat)
-python bjscan.py scan --cidr 102.214.143.0/24   # 2. test sur un seul bloc (254 IP)
-python bjscan.py scan                            #    ... ou tout le Bénin
-python bjscan.py stats                           # 3. combien d'actives / de CVE
-python bjscan.py hits --search openssh           # 4. filtre : tous les OpenSSH
-python bjscan.py hits --vuln                     # 4bis. ceux avec une CVE connue
-python bjscan.py hits --port 53                  # 4ter. tous les DNS exposés
+juxu ranges                         # 1. plages du Bénin (RIPEstat)
+juxu scan --cidr 102.214.143.0/24   # 2. test sur un seul bloc (254 IP)
+juxu scan                           #    ... ou tout le Bénin
+juxu status                         # 3. état du daemon + résumé
+juxu stats                          #    résumé seul
+juxu watch                          #    suivre le journal en direct
+juxu hits --search openssh          # 4. filtre : tous les OpenSSH exposés
+juxu hits --vuln                    # 4bis. ceux avec une CVE connue
+juxu hits --port 53                 # 4ter. tous les DNS exposés
+juxu upgrade                        # met à jour (git pull)
 ```
 
 Options utiles de `scan` : `--workers N` (requêtes en parallèle, défaut 10),
 `--max N` (s'arrêter après N IP, pour un test), `--cidr` (un seul bloc).
 Coupe avec `Ctrl-C` quand tu veux : relance, il reprend.
+
+> Sans rien installer, tout marche aussi avec `python bjscan.py <commande>`.
 
 ## Installation en arrière-plan
 

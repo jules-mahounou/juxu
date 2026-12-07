@@ -1,0 +1,15 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "juxu"
+version = "1.0.0"
+description = "Cartographie des services exposes du Benin (RIPEstat + Shodan InternetDB)"
+requires-python = ">=3.8"
+
+[project.scripts]
+juxu = "bjscan:main"
+
+[tool.setuptools]
+py-modules = ["bjscan"]

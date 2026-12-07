@@ -7,6 +7,11 @@ PY="$(command -v python3)"
 USER_NAME="$(whoami)"
 UNIT="/etc/systemd/system/juxu.service"
 
+# Commande 'juxu' (juxu stats, juxu status, juxu hits ...)
+echo "Installation de la commande 'juxu'..."
+"$PY" -m pip install --user -e "$DIR" 2>/dev/null \
+  || "$PY" -m pip install --break-system-packages -e "$DIR"
+
 sudo tee "$UNIT" >/dev/null <<EOF
 [Unit]
 Description=Collecteur juxu (services exposes du Benin)

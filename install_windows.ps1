@@ -1,21 +1,31 @@
-# Installe juxu en arriere-plan au demarrage de session (Windows).
-# Equivalent sans dependance d'un service : une tache planifiee qui tourne en
-# continu, demarre a l'ouverture de session et se relance si elle tombe.
-# Le script demande lui-meme les droits administrateur (UAC), comme eNetenv.
+# Installe juxu sur Windows :
+#   1. la commande 'juxu' (juxu stats, juxu status, juxu hits ...) ;
+#   2. une tache planifiee qui lance le daemon en arriere-plan au demarrage
+#      de session et se relance si elle tombe.
+# Le script demande lui-meme les droits administrateur (UAC) pour la tache.
 
-# --- Auto-elevation : si on n'est pas admin, on se relance en admin ----------
+param([switch]$Elevated)
+$dir = $PSScriptRoot
+
+# --- Etape 1 (en utilisateur) : installer la commande 'juxu' -----------------
+if (-not $Elevated) {
+    Write-Host "Installation de la commande 'juxu'..."
+    python -m pip install -e $dir
+}
+
+# --- Auto-elevation : on se relance en admin pour enregistrer la tache -------
 $admin = ([Security.Principal.WindowsPrincipal] `
     [Security.Principal.WindowsIdentity]::GetCurrent()
     ).IsInRole([Security.Principal.WindowsBuiltinRole]::Administrator)
 if (-not $admin) {
-    Write-Host "Demande des droits administrateur (UAC)..."
+    Write-Host "Demande des droits administrateur (UAC) pour la tache de fond..."
     Start-Process powershell.exe -Verb RunAs -ArgumentList `
-        "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`""
+        "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Elevated"
     exit
 }
 
+# --- Etape 2 (en admin) : la tache de fond -----------------------------------
 $ErrorActionPreference = "Stop"
-$dir = $PSScriptRoot
 # pythonw = pas de fenetre console (vrai arriere-plan)
 $py = (Get-Command pythonw.exe -ErrorAction SilentlyContinue).Source
 if (-not $py) { $py = (Get-Command python.exe -ErrorAction Stop).Source }
@@ -23,7 +33,6 @@ $script = Join-Path $dir "bjscan.py"
 
 $action    = New-ScheduledTaskAction -Execute $py -Argument "`"$script`" daemon" -WorkingDirectory $dir
 $trigger   = New-ScheduledTaskTrigger -AtLogOn
-# la tache tourne comme TOI, a l'ouverture de session (pas besoin de droits admin pour tourner)
 $principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" `
     -LogonType Interactive -RunLevel Limited
 $settings  = New-ScheduledTaskSettingsSet `
@@ -37,10 +46,10 @@ Register-ScheduledTask -TaskName "juxu" -Action $action -Trigger $trigger `
 Start-ScheduledTask -TaskName "juxu"
 
 Write-Host ""
-Write-Host "OK : tache 'juxu' installee et demarree."
-Write-Host "Journal : $dir\juxu.log"
-Write-Host "Etat    : Get-ScheduledTask juxu | Get-ScheduledTaskInfo"
-Write-Host "Arret   : Unregister-ScheduledTask -TaskName juxu -Confirm:`$false"
+Write-Host "OK : commande 'juxu' + tache de fond installees et demarrees."
+Write-Host "Verifier : juxu status"
+Write-Host "Journal  : juxu watch"
+Write-Host "Arret    : Unregister-ScheduledTask -TaskName juxu -Confirm:`$false"
 Write-Host ""
 Write-Host "Cette fenetre administrateur peut etre fermee."
 pause

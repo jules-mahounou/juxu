@@ -3,6 +3,11 @@
 set -e
 
 DIR="$(cd "$(dirname "$0")" && pwd)"
+
+# Commande 'juxu' (juxu stats, juxu status, juxu hits ...)
+echo "Installation de la commande 'juxu'..."
+pip install -e "$DIR"
+
 BOOT="$HOME/.termux/boot"
 mkdir -p "$BOOT"
 
