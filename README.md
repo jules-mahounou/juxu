@@ -55,8 +55,9 @@ Le mode `daemon` scanne en continu et refait une passe chaque semaine
 .\install_windows.ps1
 ```
 
-Crée une tâche planifiée `juxu` qui démarre à l'ouverture de session, tourne
-sans fenêtre (`pythonw`) et se relance si elle tombe.
+Le script **demande lui-même les droits administrateur (UAC)**, puis crée une
+tâche planifiée `juxu` qui démarre à l'ouverture de session, tourne sans fenêtre
+(`pythonw`) sous ton compte, et se relance si elle tombe.
 
 - État : `Get-ScheduledTask juxu | Get-ScheduledTaskInfo`
 - Arrêt : `Unregister-ScheduledTask -TaskName juxu -Confirm:$false`
