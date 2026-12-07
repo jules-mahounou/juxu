@@ -19,8 +19,10 @@ collecteur autonome, qui tourne en arrière-plan et remplit sa propre base.
 | `dnsx` | posture email (MX/SPF/DMARC) | DNS-over-HTTPS | [doc](docs/dns-email.md) |
 | `tls` | hygiène des certificats | handshake TLS ⚠ | [doc](docs/tls.md) |
 | `cve` | gravité CVSS/EPSS/KEV | Shodan CVEDB | [doc](docs/cve.md) |
+| `geo` | géolocalise les hôtes actifs | ip-api.com | [doc](docs/geo.md) |
 | `leaks` | secrets `.bj` sur GitHub (défensif) | API GitHub (jeton) | [doc](docs/leaks.md) |
 | `report` | stats, risk, rapport HTML | base locale | [doc](docs/report.md) |
+| `serve` | tableau de bord de veille en direct | base locale | [doc](docs/serve.md) |
 
 > **Cadre légal.** Tout est **passif** : lecture de catalogues publics, aucun
 > contact avec les cibles — **sauf le module `tls`**, qui ouvre un handshake HTTPS
@@ -50,7 +52,8 @@ juxu status                 # état du daemon + résumé
 juxu stats
 juxu hits --vuln            # services vulnérables, triés par gravité
 juxu risk                   # la liste priorisée (KEV d'abord)
-juxu report                 # génère report.html
+juxu report                 # génère report.html (statique)
+juxu serve                  # tableau de bord de veille en direct (http://127.0.0.1:48723)
 
 # Divers
 juxu watch                  # journal en direct

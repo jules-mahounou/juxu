@@ -13,7 +13,7 @@ import argparse
 import subprocess
 
 from .core import db, log, LOG, BASE
-from . import ipscan, ct, dnsx, tls, cve, leaks, report
+from . import ipscan, ct, dnsx, tls, cve, leaks, geo, report, serve
 
 RESCAN_DAYS = 7
 
@@ -24,6 +24,7 @@ def _pipeline(workers=10, with_tls=True):
     for nom, fn in [
         ("ranges", lambda: ipscan.fetch_ranges(c)),
         ("ip",     lambda: ipscan.scan(c, workers=workers)),
+        ("geo",    lambda: geo.enrich(c)),
         ("ct",     lambda: ct.discover(c)),
         ("dns",    lambda: dnsx.posture(c)),
         ("tls",    lambda: tls.audit(c)) if with_tls else ("tls", lambda: None),
@@ -92,8 +93,11 @@ def main():
     sub.add_parser("email", help="[dns] posture MX/SPF/DMARC des domaines")
     sub.add_parser("tls", help="[tls] hygiene des certificats (handshake leger)")
     sub.add_parser("cve", help="[cve] gravite via CVEDB (CVSS/EPSS/KEV)")
+    sub.add_parser("geo", help="[geo] geolocalise les hotes actifs (pour la carte)")
     lk = sub.add_parser("leaks", help="[leaks] secrets .bj sur GitHub (jeton requis)")
     lk.add_argument("--domain", help="cible un domaine precis, ex: exemple.bj")
+    sv = sub.add_parser("serve", help="tableau de bord de veille en direct (serveur local)")
+    sv.add_argument("--port", type=int, default=serve.DEFAULT_PORT)
 
     d = sub.add_parser("daemon", help="pipeline complet en boucle (service de fond)")
     d.add_argument("--workers", type=int, default=10)
@@ -116,6 +120,8 @@ def main():
         _upgrade(); return
     if a.cmd == "daemon":
         run_daemon(a.workers); return
+    if a.cmd == "serve":
+        serve.serve(a.port); return
 
     c = db()
     try:
@@ -133,6 +139,8 @@ def main():
             tls.audit(c)
         elif a.cmd == "cve":
             cve.enrich(c)
+        elif a.cmd == "geo":
+            geo.enrich(c)
         elif a.cmd == "leaks":
             leaks.hunt(c, a.domain)
         elif a.cmd == "stats":

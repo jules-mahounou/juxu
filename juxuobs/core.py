@@ -75,6 +75,10 @@ def db():
     CREATE TABLE IF NOT EXISTS leaks(
         url TEXT PRIMARY KEY, repo TEXT, path TEXT, pattern TEXT,
         found_at TEXT);
+
+    CREATE TABLE IF NOT EXISTS geo(
+        ip TEXT PRIMARY KEY, lat REAL, lon REAL, city TEXT, org TEXT,
+        checked_at TEXT);
     """)
     c.commit()
     return c
