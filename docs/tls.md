@@ -18,3 +18,7 @@ sur le port 443, puis lecture du certificat présenté (date d'expiration,
 checked_at)`.
 
 **Commande.** `juxu tls`
+
+**Opt-in dans le daemon.** Parce qu'il n'est pas passif, ce module **n'est pas
+lancé par le daemon par défaut**. Pour l'inclure dans le service de fond :
+`juxu daemon --with-tls`. Sinon, l'observatoire reste strictement passif.

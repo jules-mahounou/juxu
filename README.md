@@ -27,9 +27,12 @@ collecteur autonome, qui tourne en arrière-plan et remplit sa propre base.
 
 > **Cadre légal.** Tout est **passif** : lecture de catalogues publics, aucun
 > contact avec les cibles — **sauf le module `tls`**, qui ouvre un handshake HTTPS
-> (comme un navigateur). La ligne rouge reste d'agir sur une IP trouvée
-> (s'y connecter pour tester une faille, brute-force…) sans autorisation.
-> Le module `leaks` est à usage strictement défensif (voir sa doc).
+> (comme un navigateur). Pour cette raison, **le daemon ne lance PAS `tls` par
+> défaut** : l'observatoire est strictement passif. Tu l'actives à la main avec
+> `juxu tls`, ou pour le service avec `juxu daemon --with-tls`.
+> La ligne rouge reste d'agir sur une IP trouvée (s'y connecter pour tester une
+> faille, brute-force…) sans autorisation. Le module `leaks` est à usage
+> strictement défensif (voir sa doc).
 
 ## Prérequis
 

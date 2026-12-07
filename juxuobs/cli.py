@@ -18,8 +18,10 @@ from . import ipscan, ct, dnsx, tls, cve, leaks, geo, report, serve, vault
 RESCAN_DAYS = 7
 
 
-def _pipeline(workers=10, with_tls=True):
-    """Une passe complete, chaque module protege : un echec n'arrete pas le reste."""
+def _pipeline(workers=10, with_tls=False):
+    """Une passe complete, chaque module protege : un echec n'arrete pas le reste.
+    with_tls=False par defaut -> observatoire STRICTEMENT PASSIF (aucun contact
+    avec les cibles). Le module tls (handshake) n'est inclus que sur demande."""
     c = db()
     for nom, fn in [
         ("ranges", lambda: ipscan.fetch_ranges(c)),
@@ -40,11 +42,13 @@ def _pipeline(workers=10, with_tls=True):
     c.close()
 
 
-def run_daemon(workers):
-    log("Service juxu (observatoire) demarre.")
+def run_daemon(workers, with_tls=False):
+    log("Service juxu (observatoire) demarre — mode "
+        + ("AVEC audit TLS (contact direct sur :443)" if with_tls
+           else "STRICTEMENT PASSIF (aucun contact avec les cibles)."))
     while True:
         try:
-            _pipeline(workers=workers)
+            _pipeline(workers=workers, with_tls=with_tls)
             log(f"Passe complete. Prochaine passe dans {RESCAN_DAYS} jours.")
             time.sleep(RESCAN_DAYS * 86400)
             c = db(); c.execute("UPDATE ranges SET done=0"); c.commit(); c.close()
@@ -109,8 +113,10 @@ def main():
     sr = ss.add_parser("rm", help="supprimer une cle par son id")
     sr.add_argument("id")
 
-    d = sub.add_parser("daemon", help="pipeline complet en boucle (service de fond)")
+    d = sub.add_parser("daemon", help="pipeline passif en boucle (service de fond)")
     d.add_argument("--workers", type=int, default=10)
+    d.add_argument("--with-tls", action="store_true",
+                   help="inclure l'audit TLS (handshake vers les cibles — NON passif)")
 
     sub.add_parser("stats", help="resume chiffre")
     sub.add_parser("status", help="etat du daemon + resume")
@@ -131,7 +137,7 @@ def main():
     if a.cmd == "upgrade":
         _upgrade(); return
     if a.cmd == "daemon":
-        run_daemon(a.workers); return
+        run_daemon(a.workers, a.with_tls); return
     if a.cmd == "serve":
         serve.serve(a.port); return
     if a.cmd == "secret":
