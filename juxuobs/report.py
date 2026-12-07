@@ -23,15 +23,24 @@ def _count(c, where_table):
 
 
 def stats(c):
+    ip_tot = _count(c, "hosts")
+    ip_act = _count(c, "hosts WHERE has_data=1")
+    ip_cve = _count(c, "hosts WHERE vulns != '[]'")
+    dom    = _count(c, "domains")
+    usurp  = _count(c, "email_posture WHERE mx=1 AND (spf=0 OR dmarc=0)")
+    certko = _count(c, "tls_certs WHERE valid=0 OR problem != ''")
+    cv     = _count(c, "cves")
+    kev    = _count(c, "cves WHERE kev=1")
+    leak   = _count(c, "leaks")
     print("juxu — observatoire du Benin")
-    print(f"  IP traitees            : {_count(c, 'hosts')}")
-    print(f"  IP actives             : {_count(c, 'hosts WHERE has_data=1')}")
-    print(f"  IP avec CVE            : {_count(c, 'hosts WHERE vulns != \"[]\"')}")
-    print(f"  Domaines .bj connus    : {_count(c, 'domains')}")
-    print(f"  Domaines usurpables    : {_count(c, 'email_posture WHERE mx=1 AND (spf=0 OR dmarc=0)')}")
-    print(f"  Certificats a probleme : {_count(c, 'tls_certs WHERE valid=0 OR problem != \"\"')}")
-    print(f"  CVE enrichies          : {_count(c, 'cves')}  (KEV: {_count(c, 'cves WHERE kev=1')})")
-    print(f"  Fuites GitHub possibles: {_count(c, 'leaks')}")
+    print(f"  IP traitees            : {ip_tot}")
+    print(f"  IP actives             : {ip_act}")
+    print(f"  IP avec CVE            : {ip_cve}")
+    print(f"  Domaines .bj connus    : {dom}")
+    print(f"  Domaines usurpables    : {usurp}")
+    print(f"  Certificats a probleme : {certko}")
+    print(f"  CVE enrichies          : {cv}  (KEV: {kev})")
+    print(f"  Fuites GitHub possibles: {leak}")
 
 
 def status(c):
