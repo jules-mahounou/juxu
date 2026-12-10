@@ -80,6 +80,15 @@ def payload():
         param_rows = [{"url": u, "domain": dm, "params": p}
                       for u, dm, p in c.execute(
             "SELECT url,domain,params FROM param_urls ORDER BY domain LIMIT 5000")]
+        dir_rows = [{"url": u, "domain": dm} for u, dm in c.execute(
+            "SELECT url,domain FROM dir_listing ORDER BY domain LIMIT 2000")]
+        sens_rows = [{"url": u, "domain": dm, "kind": k} for u, dm, k in c.execute(
+            "SELECT url,domain,kind FROM sensitive_files ORDER BY domain LIMIT 2000")]
+        fp_rows = [{"domain": dm, "server": s, "powered": p, "generator": g}
+                   for dm, s, p, g in c.execute(
+            "SELECT domain,server,powered_by,generator FROM fingerprints "
+            "WHERE server!='' OR powered_by!='' OR generator!='' "
+            "ORDER BY domain LIMIT 3000")]
         cfg = {
             "modules": [{"name": m, "level": lvl,
                          "enabled": setting(c, f"enabled.{m}", "0") == "1"}
@@ -93,7 +102,9 @@ def payload():
                 "leaks": leaks, "secrets": vault.listing(masked=True),
                 "cvemap": cve_rows, "config": cfg,
                 "db_exposed": db_exposed, "risky_subs": risky_subs,
-                "expired": expired_rows, "paramurls": param_rows}
+                "expired": expired_rows, "paramurls": param_rows,
+                "dirlist": dir_rows, "sensitive": sens_rows,
+                "fingerprint": fp_rows}
     finally:
         c.close()
 
@@ -231,6 +242,15 @@ PAGE = r"""<!doctype html><html lang="fr"><head><meta charset="utf-8">
   paramurls:{sec:'data',label:'URLs a parametres',cnt:d=>(d.paramurls||[]).length,
     cols:['URL','Parametres'],
     rows:d=>(d.paramurls||[]).map(x=>[H(`<a href="${esc(x.url)}" target="_blank" class="hostlink">${esc(x.url).slice(0,90)}</a>`),x.params])},
+  dirlist:{sec:'data',label:'Listings ouverts',cnt:d=>(d.dirlist||[]).length,bad:true,
+    cols:['URL','Domaine'],
+    rows:d=>(d.dirlist||[]).map(x=>[H(`<a href="${esc(x.url)}" target="_blank" class="hostlink">${esc(x.url)}</a>`),x.domain])},
+  sensitive:{sec:'data',label:'Fichiers sensibles',cnt:d=>(d.sensitive||[]).length,bad:true,
+    cols:['URL','Type','Domaine'],
+    rows:d=>(d.sensitive||[]).map(x=>[H(`<a href="${esc(x.url)}" target="_blank" class="hostlink">${esc(x.url)}</a>`),H(`<span class="pill bad">${esc(x.kind)}</span>`),x.domain])},
+  fingerprint:{sec:'data',label:'Empreintes',cnt:d=>(d.fingerprint||[]).length,
+    cols:['Domaine','Server','X-Powered-By','Generator'],
+    rows:d=>(d.fingerprint||[]).map(x=>[x.domain,x.server,x.powered,x.generator])},
   secrets:{sec:'cfg',label:'Cles / secrets',cnt:d=>(d.secrets||[]).length},
   reglages:{sec:'cfg',label:'Reglages',cnt:d=>(d.config?d.config.modules.length:0)},
  };

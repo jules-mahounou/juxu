@@ -59,6 +59,8 @@ def stats(c):
     print(f"  Sous-domaines sensibles: {_risky_subs_count(c)}")
     print(f"  Domaines expires       : {exp_cnt}")
     print(f"  URLs a parametres      : {_count(c, 'param_urls')}")
+    print(f"  Listings ouverts       : {_count(c, 'dir_listing')}")
+    print(f"  Fichiers sensibles     : {_count(c, 'sensitive_files')}")
 
 
 def status(c):

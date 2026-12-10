@@ -162,6 +162,9 @@ def db():
 
     CREATE TABLE IF NOT EXISTS sec_events(
         id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT, detail TEXT, at TEXT);
+
+    CREATE TABLE IF NOT EXISTS lc_seen(
+        domain TEXT, module TEXT, at TEXT, PRIMARY KEY(domain, module));
     """)
     for k, v in _DEFAULT_SETTINGS.items():
         c.execute("INSERT OR IGNORE INTO settings(key, value) VALUES(?, ?)", (k, v))
@@ -212,6 +215,38 @@ def http_text(url, headers=None, timeout=20, retries=2):
 
 def now():
     return time.strftime("%Y-%m-%d %H:%M:%S")
+
+
+def http_probe(url, timeout=12, max_bytes=65536):
+    """GET simple (comme un navigateur) : retourne (status, headers_dict, texte).
+    Ne leve PAS sur 4xx/5xx ; (None, {}, "") en cas d'echec reseau.
+    RESERVE aux modules 'contact leger' : cette fonction TOUCHE la cible."""
+    req = urllib.request.Request(url, headers={"User-Agent": UA})
+    try:
+        r = urllib.request.urlopen(req, timeout=timeout)
+        return r.status, {k.lower(): v for k, v in r.headers.items()}, \
+            r.read(max_bytes).decode("utf-8", "replace")
+    except urllib.error.HTTPError as e:
+        try:
+            body = e.read(max_bytes).decode("utf-8", "replace")
+        except Exception:
+            body = ""
+        return e.code, {k.lower(): v for k, v in (e.headers or {}).items()}, body
+    except Exception:
+        return None, {}, ""
+
+
+def lc_todo(c, module, limit):
+    """Domaines resolus pas encore traites par ce module contact-leger."""
+    rows = [r[0] for r in c.execute(
+        "SELECT name FROM domains WHERE ip IS NOT NULL AND ip != '' "
+        "AND name NOT IN (SELECT domain FROM lc_seen WHERE module=?)", (module,))]
+    return rows[:limit]
+
+
+def lc_mark(c, module, domain):
+    c.execute("INSERT OR IGNORE INTO lc_seen(domain, module, at) "
+              "VALUES(?,?,datetime('now'))", (domain, module))
 
 
 def setting(c, key, default=""):
