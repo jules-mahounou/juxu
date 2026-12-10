@@ -10,7 +10,7 @@ import os
 import json
 import time
 
-from .core import log, LOG, BASE
+from .core import log, LOG, BASE, DB_PORTS, RISKY_SUBS
 
 
 def _cve_index(c):
@@ -20,6 +20,19 @@ def _cve_index(c):
 
 def _count(c, where_table):
     return c.execute("SELECT COUNT(*) FROM " + where_table).fetchone()[0]
+
+
+def _db_exposed_count(c):
+    """BDD exposees : derive des ports deja collectes (aucune requete)."""
+    n = 0
+    for (ports,) in c.execute("SELECT ports FROM hosts WHERE has_data=1"):
+        n += sum(1 for p in json.loads(ports) if p in DB_PORTS)
+    return n
+
+
+def _risky_subs_count(c):
+    return sum(1 for (name,) in c.execute("SELECT name FROM domains")
+               if name.split(".")[0] in RISKY_SUBS)
 
 
 def stats(c):
@@ -41,6 +54,8 @@ def stats(c):
     print(f"  Certificats a probleme : {certko}")
     print(f"  CVE enrichies          : {cv}  (KEV: {kev})")
     print(f"  Fuites GitHub possibles: {leak}")
+    print(f"  BDD exposees           : {_db_exposed_count(c)}")
+    print(f"  Sous-domaines sensibles: {_risky_subs_count(c)}")
 
 
 def status(c):

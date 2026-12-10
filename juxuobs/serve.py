@@ -11,7 +11,8 @@ Design aligne sur l'admin xyd : dark monochrome, sidebar, cartes, pills de statu
 import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from .core import db, read, log, setting, set_setting, MODULES
+from .core import (db, read, log, setting, set_setting, MODULES,
+                   DB_PORTS, RISKY_SUBS)
 from . import vault
 
 DEFAULT_PORT = 48723  # volontairement non standard
@@ -35,6 +36,8 @@ def payload():
             "certs_ko": cnt("tls_certs WHERE valid=0 OR problem != ''"),
             "usurpables": cnt("email_posture WHERE mx=1 AND (spf=0 OR dmarc=0)"),
             "fuites": cnt("leaks"),
+            "db_exposees": 0,   # rempli plus bas (derive des hotes)
+            "sousdom": 0,
         }
         hosts, points = [], []
         for ip, ports, vulns, lat, lon, city, org in c.execute(
@@ -46,6 +49,19 @@ def payload():
             if lat is not None:
                 points.append({"ip": ip, "lat": lat, "lon": lon, "city": city,
                                "org": org, "ports": pl, "vulns": vl, "level": lv})
+        # --- Signaux derives (aucune requete reseau : on lit ce qu'on a deja) ---
+        db_exposed = []
+        for h in hosts:
+            for p in h["ports"]:
+                if p in DB_PORTS:
+                    db_exposed.append({"ip": h["ip"], "port": p,
+                                       "service": DB_PORTS[p],
+                                       "city": h["city"], "org": h["org"]})
+        risky_subs = [{"name": n, "ip": ip or ""} for n, ip in c.execute(
+            "SELECT name, ip FROM domains") if n.split(".")[0] in RISKY_SUBS]
+        kpis["db_exposees"] = len(db_exposed)
+        kpis["sousdom"] = len(risky_subs)
+
         domains = [{"name": n, "ip": ip or "", "not_after": na or ""}
                    for n, ip, na in c.execute(
                        "SELECT name,ip,ct_not_after FROM domains ORDER BY name LIMIT 5000")]
@@ -68,7 +84,8 @@ def payload():
         return {"kpis": kpis, "points": points, "hosts": hosts,
                 "domains": domains, "certs": certs, "mails": mails,
                 "leaks": leaks, "secrets": vault.listing(masked=True),
-                "cvemap": cve_rows, "config": cfg}
+                "cvemap": cve_rows, "config": cfg,
+                "db_exposed": db_exposed, "risky_subs": risky_subs}
     finally:
         c.close()
 
@@ -195,6 +212,11 @@ PAGE = r"""<!doctype html><html lang="fr"><head><meta charset="utf-8">
     cols:['Domaine','SPF','DMARC'],rows:d=>d.mails.map(x=>[x.domain,x.spf?'oui':'NON',x.dmarc?'oui':'NON'])},
   leaks:{sec:'data',label:'Fuites GitHub',cnt:d=>d.leaks.length,bad:true,
     cols:['Depot','Lien'],rows:d=>d.leaks.map(x=>[x.repo+'/'+x.path,H(`<a href="${x.url}" target="_blank" class="hostlink">ouvrir</a>`)])},
+  bdd:{sec:'data',label:'BDD exposees',cnt:d=>(d.db_exposed||[]).length,bad:true,
+    cols:['IP','Port','Service','Ville','Operateur'],
+    rows:d=>(d.db_exposed||[]).map(x=>[H(`<a class="hostlink" data-ip="${x.ip}">${x.ip}</a>`),x.port,x.service,x.city,x.org])},
+  sousdom:{sec:'data',label:'Sous-domaines sensibles',cnt:d=>(d.risky_subs||[]).length,
+    cols:['Sous-domaine','IP'],rows:d=>(d.risky_subs||[]).map(x=>[x.name,x.ip])},
   secrets:{sec:'cfg',label:'Cles / secrets',cnt:d=>(d.secrets||[]).length},
   reglages:{sec:'cfg',label:'Reglages',cnt:d=>(d.config?d.config.modules.length:0)},
  };
@@ -213,7 +235,8 @@ PAGE = r"""<!doctype html><html lang="fr"><head><meta charset="utf-8">
  function drawKpis(){const k=DATA.kpis;
    document.getElementById('kpis').innerHTML=
      kpi('IP actives',k.actives)+kpi('Domaines .bj',k.domaines)+kpi('CVE KEV',k.kev,'red')
-     +kpi('Certifs KO',k.certs_ko,'warn')+kpi('Usurpables',k.usurpables,'warn')+kpi('Fuites',k.fuites,'red')}
+     +kpi('Certifs KO',k.certs_ko,'warn')+kpi('Usurpables',k.usurpables,'warn')+kpi('Fuites',k.fuites,'red')
+     +kpi('BDD exposees',k.db_exposees,'red')+kpi('Sous-dom. sensibles',k.sousdom,'warn')}
  function drawMap(){layer.clearLayers();
    DATA.points.forEach(p=>{L.circleMarker([p.lat,p.lon],{radius:6,color:RAW[p.level],fillColor:RAW[p.level],fillOpacity:.85,weight:1})
     .bindPopup(`<b>${p.ip}</b><br>${p.city||''} - ${p.org||''}<br>ports: ${p.ports.join(', ')}`

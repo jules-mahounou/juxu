@@ -50,6 +50,26 @@ _DEFAULT_SETTINGS = {
        for m, lvl in MODULES.items()},
 }
 
+# Ports de bases de donnees qui ne devraient JAMAIS etre exposes a Internet.
+# Sert a DERIVER (sans aucune requete) les BDD exposees depuis les ports deja
+# collectes par ipscan (Shodan InternetDB).
+DB_PORTS = {
+    3306: "MySQL", 5432: "PostgreSQL", 27017: "MongoDB", 27018: "MongoDB",
+    9200: "Elasticsearch", 9300: "Elasticsearch", 6379: "Redis",
+    5984: "CouchDB", 11211: "Memcached", 1433: "MSSQL", 1521: "Oracle",
+    9042: "Cassandra", 8086: "InfluxDB", 5601: "Kibana", 2379: "etcd",
+    7474: "Neo4j", 3050: "Firebird", 5000: "potentiel (Docker/registry)",
+}
+
+# Prefixes de sous-domaines souvent moins proteges (environnements, outils admin).
+# Sert a DERIVER (sans aucune requete) les sous-domaines sensibles depuis crt.sh.
+RISKY_SUBS = {
+    "dev", "staging", "stage", "preprod", "test", "beta", "qa", "uat",
+    "admin", "cpanel", "webmail", "mail", "ftp", "vpn", "remote", "portal",
+    "intranet", "api", "db", "sql", "phpmyadmin", "pma", "jenkins", "git",
+    "gitlab", "backup", "old", "demo", "jira", "grafana", "kibana", "nexus",
+}
+
 _lock = threading.Lock()
 
 
