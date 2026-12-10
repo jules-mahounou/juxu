@@ -11,7 +11,7 @@ Design aligne sur l'admin xyd : dark monochrome, sidebar, cartes, pills de statu
 import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from .core import db, read, log
+from .core import db, read, log, setting, set_setting, MODULES
 from . import vault
 
 DEFAULT_PORT = 48723  # volontairement non standard
@@ -57,10 +57,18 @@ def payload():
             "WHERE mx=1 AND (spf=0 OR dmarc=0) LIMIT 2000")]
         leaks = [{"repo": r, "path": p, "url": u} for r, p, u in c.execute(
             "SELECT repo,path,url FROM leaks LIMIT 2000")]
+        cfg = {
+            "modules": [{"name": m, "level": lvl,
+                         "enabled": setting(c, f"enabled.{m}", "0") == "1"}
+                        for m, lvl in MODULES.items()],
+            "light_contact_master": setting(c, "light_contact_master", "0") == "1",
+            "active_until": setting(c, "active_until", ""),
+            "tls_verify_auto": setting(c, "tls.verify_auto", "0") == "1",
+        }
         return {"kpis": kpis, "points": points, "hosts": hosts,
                 "domains": domains, "certs": certs, "mails": mails,
                 "leaks": leaks, "secrets": vault.listing(masked=True),
-                "cvemap": cve_rows}
+                "cvemap": cve_rows, "config": cfg}
     finally:
         c.close()
 
@@ -126,6 +134,8 @@ PAGE = r"""<!doctype html><html lang="fr"><head><meta charset="utf-8">
  button{font:inherit;font-weight:600;border:1px solid transparent;border-radius:9px;padding:8px 14px;cursor:pointer;background:var(--grey);color:#000}
  button.ghost{background:transparent;color:var(--text);border-color:var(--line2)}
  button.rm{background:transparent;color:var(--danger);border-color:#3a1d1e;padding:5px 10px}
+ button.tgl{background:transparent;color:var(--muted);border-color:var(--line2);min-width:70px}
+ button.tgl.tgl-on{background:var(--ok);color:#001b07;border-color:transparent}
  /* modal detail hote */
  .ovl{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:center;justify-content:center;z-index:20}
  .ovl.on{display:flex}
@@ -186,6 +196,7 @@ PAGE = r"""<!doctype html><html lang="fr"><head><meta charset="utf-8">
   leaks:{sec:'data',label:'Fuites GitHub',cnt:d=>d.leaks.length,bad:true,
     cols:['Depot','Lien'],rows:d=>d.leaks.map(x=>[x.repo+'/'+x.path,H(`<a href="${x.url}" target="_blank" class="hostlink">ouvrir</a>`)])},
   secrets:{sec:'cfg',label:'Cles / secrets',cnt:d=>(d.secrets||[]).length},
+  reglages:{sec:'cfg',label:'Reglages',cnt:d=>(d.config?d.config.modules.length:0)},
  };
 
  function drawNav(){
@@ -225,6 +236,51 @@ PAGE = r"""<!doctype html><html lang="fr"><head><meta charset="utf-8">
    el.querySelectorAll('.rm').forEach(b=>b.onclick=async()=>{await fetch('/api/secret/rm',{method:'POST',body:JSON.stringify({id:b.dataset.id})});await refresh();render()});
  }
 
+ function setCfg(key,val){return fetch('/api/config/set',{method:'POST',body:JSON.stringify({key:key,value:val})});}
+
+ function drawConfig(el){
+   const cf=DATA.config||{modules:[],light_contact_master:false,active_until:'',tls_verify_auto:false};
+   const au=cf.active_until||'';
+   const modRow=m=>{
+     const lvlcls=m.level==='light_contact'?'warn':(m.level==='local'?'':'ok');
+     const lvltxt=m.level==='light_contact'?'contact leger':m.level;
+     const dim=(m.level==='light_contact'&&!cf.light_contact_master)?' style="opacity:.5"':'';
+     return `<tr${dim}><td><b>${esc(m.name)}</b></td>
+       <td><span class="pill ${lvlcls}">${lvltxt}</span></td>
+       <td><button class="tgl ${m.enabled?'tgl-on':''}" data-key="enabled.${m.name}" data-val="${m.enabled?0:1}">${m.enabled?'ON':'OFF'}</button></td></tr>`;};
+   el.innerHTML=`<div class="card" style="max-width:780px">
+     <h3 style="margin:.2rem 0 .8rem">Disjoncteur &amp; fenetre</h3>
+     <div style="display:flex;gap:1.6rem;flex-wrap:wrap;align-items:center">
+       <span style="display:flex;gap:.5rem;align-items:center">
+         <button class="tgl ${cf.light_contact_master?'tgl-on':''}" data-key="light_contact_master" data-val="${cf.light_contact_master?0:1}">${cf.light_contact_master?'ARME':'COUPE'}</button>
+         Contact leger (disjoncteur global)</span>
+       <span style="display:flex;gap:.5rem;align-items:center">
+         <button class="tgl ${cf.tls_verify_auto?'tgl-on':''}" data-key="tls.verify_auto" data-val="${cf.tls_verify_auto?0:1}">${cf.tls_verify_auto?'ON':'OFF'}</button>
+         Verif. auto des certificats TLS</span>
+     </div>
+     <div style="display:flex;gap:.6rem;align-items:center;flex-wrap:wrap;margin-top:1rem">
+       <span>Actif jusqu'a :</span>
+       <input id="auin" type="datetime-local">
+       <button id="auset" class="ghost">Definir</button>
+       <button id="auclr" class="ghost">Permanent</button>
+       <span class="muted">${au?('actuel : '+esc(au)):'permanent (aucune coupure programmee)'}</span>
+     </div>
+     <p style="color:var(--muted);font-size:12px;margin-top:.7rem">
+       Les modules "contact leger" ne tournent que si le disjoncteur est ARME.
+       Une fenetre "actif jusqu'a" depassee coupe TOUS les modules.</p>
+   </div>
+   <div class="card" style="max-width:780px;margin-top:14px">
+     <h3 style="margin:.2rem 0 .8rem">Modules</h3>
+     <table class="plain"><tr><th>Module</th><th>Niveau</th><th>Etat</th></tr>
+     ${cf.modules.map(modRow).join('')}</table>
+   </div>`;
+   el.querySelectorAll('.tgl').forEach(b=>b.onclick=async()=>{await setCfg(b.dataset.key,b.dataset.val);await refresh();render();});
+   const inp=el.querySelector('#auin');
+   el.querySelector('#auclr').onclick=async()=>{await setCfg('active_until','');await refresh();render();};
+   el.querySelector('#auset').onclick=async()=>{const v=inp.value;if(!v)return;
+     const s=v.replace('T',' ')+(v.length===16?':00':'');await setCfg('active_until',s);await refresh();render();};
+ }
+
  function render(){
    document.getElementById('crumb').textContent=VIEWS[view].label;
    drawNav();
@@ -232,6 +288,7 @@ PAGE = r"""<!doctype html><html lang="fr"><head><meta charset="utf-8">
    if(view==='carte'){mapEl.style.display='';gEl.style.display='none';setTimeout(()=>map.invalidateSize(),50);return;}
    mapEl.style.display='none';gEl.style.display='';
    if(view==='secrets'){grid=null;drawSecrets(gEl);return;}
+   if(view==='reglages'){grid=null;drawConfig(gEl);return;}
    const v=VIEWS[view],cfg={columns:v.cols,data:v.rows(DATA),search:true,sort:true,pagination:{limit:15},
      language:{search:{placeholder:'Rechercher...'},pagination:{previous:'<',next:'>',showing:'',results:()=>''}}};
    if(grid){grid.updateConfig(cfg).forceRender();}else{gEl.innerHTML='';grid=new gridjs.Grid(cfg);grid.render(gEl);}
@@ -254,7 +311,7 @@ PAGE = r"""<!doctype html><html lang="fr"><head><meta charset="utf-8">
  async function refresh(auto){
    DATA=await (await fetch('/api/data')).json();
    drawKpis();drawMap();
-   if(!(auto&&(view==='secrets')))render();else drawNav();
+   if(!(auto&&(view==='secrets'||view==='reglages')))render();else drawNav();
  }
  refresh();setInterval(()=>refresh(true),20000);
 </script></body></html>"""
@@ -293,6 +350,15 @@ class _H(BaseHTTPRequestHandler):
                     vault.add(data.get("service", "github"), data.get("label", ""), tok)
             elif self.path == "/api/secret/rm":
                 vault.remove(data.get("id"))
+            elif self.path == "/api/config/set":
+                key = data.get("key")
+                allowed = ({"light_contact_master", "active_until", "tls.verify_auto"}
+                           | {f"enabled.{m}" for m in MODULES})
+                if key not in allowed:
+                    raise ValueError("cle de config inconnue")
+                cc = db()
+                set_setting(cc, key, "" if data.get("value") is None else str(data.get("value")))
+                cc.close()
             else:
                 self.send_response(404); self.end_headers(); return
             body = b'{"ok":true}'
