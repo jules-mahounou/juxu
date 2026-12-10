@@ -25,6 +25,31 @@ LOG  = os.path.join(BASE, "juxu.log")
 
 UA = "juxu-observatoire/2.0 (+https://github.com/jules-mahounou/juxu)"
 
+# --- Catalogue des modules : le NIVEAU est fixe, defini dans le code --------
+#   passive       = aucun contact avec la cible (lecture de catalogues publics)
+#   light_contact = une requete normale vers la cible (soumise au disjoncteur)
+#   local         = observation de la machine locale (services, logs)
+# L'utilisateur regle enabled/horaires depuis le dash ; le niveau, lui, ne
+# bouge pas (c'est une garantie, pas une preference).
+MODULES = {
+    "ip":    "passive",
+    "geo":   "passive",
+    "ct":    "passive",
+    "dns":   "passive",
+    "cve":   "passive",
+    "leaks": "passive",
+    "tls":   "light_contact",
+}
+
+# Valeurs par defaut, ecrites UNE fois (INSERT OR IGNORE) a la creation de la base.
+_DEFAULT_SETTINGS = {
+    "light_contact_master": "0",   # disjoncteur global du contact leger
+    "active_until":         "",    # "" = permanent ; sinon "AAAA-MM-JJ HH:MM:SS"
+    "tls.verify_auto":      "0",   # ton reglage certifs devient parametrable
+    **{f"enabled.{m}": ("1" if lvl == "passive" else "0")
+       for m, lvl in MODULES.items()},
+}
+
 _lock = threading.Lock()
 
 
@@ -81,7 +106,12 @@ def db():
     CREATE TABLE IF NOT EXISTS geo(
         ip TEXT PRIMARY KEY, lat REAL, lon REAL, city TEXT, org TEXT,
         checked_at TEXT);
+
+    CREATE TABLE IF NOT EXISTS settings(
+        key TEXT PRIMARY KEY, value TEXT);
     """)
+    for k, v in _DEFAULT_SETTINGS.items():
+        c.execute("INSERT OR IGNORE INTO settings(key, value) VALUES(?, ?)", (k, v))
     c.commit()
     return c
 
@@ -129,3 +159,36 @@ def http_text(url, headers=None, timeout=20, retries=2):
 
 def now():
     return time.strftime("%Y-%m-%d %H:%M:%S")
+
+
+def setting(c, key, default=""):
+    row = c.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
+    return row[0] if row else default
+
+
+def set_setting(c, key, value):
+    c.execute("INSERT INTO settings(key, value) VALUES(?, ?) "
+              "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+              (key, str(value)))
+    c.commit()
+
+
+def is_active(c, module):
+    """Vrai si le module a le droit de tourner MAINTENANT. Tout collecteur
+    appelle ceci avant d'agir. Combine : le niveau fixe (MODULES), le flag
+    enabled du dash, la fenetre temporelle, et le disjoncteur contact leger."""
+    level = MODULES.get(module)
+    if level is None:
+        return False
+    if setting(c, f"enabled.{module}", "0") != "1":
+        return False
+    au = setting(c, "active_until", "")
+    if au:
+        try:
+            if time.time() > time.mktime(time.strptime(au, "%Y-%m-%d %H:%M:%S")):
+                return False          # fenetre expiree -> tout se coupe
+        except ValueError:
+            pass
+    if level == "light_contact" and setting(c, "light_contact_master", "0") != "1":
+        return False                  # contact leger exige le disjoncteur
+    return True
