@@ -14,7 +14,8 @@ import subprocess
 
 from .core import db, log, LOG, BASE, is_active
 from . import (ipscan, ct, dnsx, tls, cve, leaks, geo, report, serve, vault,
-               expired, paramurls, dirlist, sensitive, fingerprint)
+               expired, paramurls, dirlist, sensitive, fingerprint,
+               winsvc, logwatch)
 
 RESCAN_DAYS = 7
 
@@ -38,6 +39,8 @@ def _pipeline(workers=10):
         ("dirlist",     lambda: dirlist.scan(c)),
         ("sensitive",   lambda: sensitive.scan(c)),
         ("fingerprint", lambda: fingerprint.scan(c)),
+        ("winsvc",   lambda: winsvc.snapshot(c)),
+        ("logwatch", lambda: logwatch.check(c)),
     ]
     for nom, fn in steps:
         if not is_active(c, nom):
@@ -112,6 +115,8 @@ def main():
     sub.add_parser("dirlist", help="[dirlist] directory listing ouvert (CONTACT LEGER)")
     sub.add_parser("sensitive", help="[sensitive] fichiers sensibles exposes (CONTACT LEGER)")
     sub.add_parser("fingerprint", help="[fingerprint] empreinte de version (CONTACT LEGER)")
+    sub.add_parser("winsvc", help="[winsvc] instantane des services Windows (local)")
+    sub.add_parser("logwatch", help="[logwatch] echecs de connexion locaux (local)")
     sub.add_parser("geo", help="[geo] geolocalise les hotes actifs (pour la carte)")
     lk = sub.add_parser("leaks", help="[leaks] secrets .bj sur GitHub (jeton requis)")
     lk.add_argument("--domain", help="cible un domaine precis, ex: exemple.bj")
@@ -195,6 +200,10 @@ def main():
             sensitive.scan(c)
         elif a.cmd == "fingerprint":
             fingerprint.scan(c)
+        elif a.cmd == "winsvc":
+            winsvc.snapshot(c)
+        elif a.cmd == "logwatch":
+            logwatch.check(c)
         elif a.cmd == "geo":
             geo.enrich(c)
         elif a.cmd == "leaks":

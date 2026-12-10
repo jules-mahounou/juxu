@@ -89,6 +89,12 @@ def payload():
             "SELECT domain,server,powered_by,generator FROM fingerprints "
             "WHERE server!='' OR powered_by!='' OR generator!='' "
             "ORDER BY domain LIMIT 3000")]
+        winsvc_rows = [{"name": nm, "display": dp, "state": st, "start": sm}
+                       for nm, dp, st, sm in c.execute(
+            "SELECT name,display,state,start_type FROM win_services "
+            "ORDER BY state DESC, name LIMIT 3000")]
+        sec_rows = [{"kind": k, "detail": dt, "at": at} for k, dt, at in c.execute(
+            "SELECT kind,detail,at FROM sec_events ORDER BY id DESC LIMIT 500")]
         cfg = {
             "modules": [{"name": m, "level": lvl,
                          "enabled": setting(c, f"enabled.{m}", "0") == "1"}
@@ -104,7 +110,8 @@ def payload():
                 "db_exposed": db_exposed, "risky_subs": risky_subs,
                 "expired": expired_rows, "paramurls": param_rows,
                 "dirlist": dir_rows, "sensitive": sens_rows,
-                "fingerprint": fp_rows}
+                "fingerprint": fp_rows, "winsvc": winsvc_rows,
+                "logwatch": sec_rows}
     finally:
         c.close()
 
@@ -251,6 +258,11 @@ PAGE = r"""<!doctype html><html lang="fr"><head><meta charset="utf-8">
   fingerprint:{sec:'data',label:'Empreintes',cnt:d=>(d.fingerprint||[]).length,
     cols:['Domaine','Server','X-Powered-By','Generator'],
     rows:d=>(d.fingerprint||[]).map(x=>[x.domain,x.server,x.powered,x.generator])},
+  winsvc:{sec:'data',label:'Services Windows',cnt:d=>(d.winsvc||[]).length,
+    cols:['Nom','Affichage','Etat','Demarrage'],
+    rows:d=>(d.winsvc||[]).map(x=>[x.name,x.display,H(`<span class="pill ${x.state==='Running'?'ok':''}">${esc(x.state)}</span>`),x.start])},
+  logwatch:{sec:'data',label:'Journal securite',cnt:d=>(d.logwatch||[]).length,
+    cols:['Type','Valeur','Quand'],rows:d=>(d.logwatch||[]).map(x=>[x.kind,x.detail,x.at])},
   secrets:{sec:'cfg',label:'Cles / secrets',cnt:d=>(d.secrets||[]).length},
   reglages:{sec:'cfg',label:'Reglages',cnt:d=>(d.config?d.config.modules.length:0)},
  };
