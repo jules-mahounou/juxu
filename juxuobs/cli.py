@@ -8,7 +8,9 @@ GitHub) sont inclus mais clairement signales.
 """
 
 import os
+import sys
 import time
+import platform
 import argparse
 import subprocess
 
@@ -94,6 +96,32 @@ def _upgrade():
     subprocess.run(["git", "-C", BASE, "pull"])
 
 
+def _update():
+    """Mise a jour complete : telecharge (git pull), reinstalle les dependances,
+    et RELANCE la tache de fond pour charger le nouveau code (l'etape qu'on
+    faisait a la main). Sous Windows, delegue le redemarrage a
+    update_windows.ps1 (qui demande l'elevation UAC si la tache l'exige)."""
+    print(f"[update] telechargement (git pull) dans {BASE} ...")
+    r = subprocess.run(["git", "-C", BASE, "pull", "--ff-only"])
+    if r.returncode != 0:
+        print("[update] git pull a echoue (conflit local ?). Rien n'a ete applique.")
+        return
+    print("[update] reinstallation du paquet (au cas ou des dependances changent)...")
+    subprocess.run([sys.executable, "-m", "pip", "install", "-e", BASE, "-q"])
+    if platform.system() == "Windows":
+        ps = os.path.join(BASE, "update_windows.ps1")
+        if os.path.exists(ps):
+            print("[update] redemarrage de la tache de fond (une fenetre UAC peut s'ouvrir)...")
+            subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy",
+                            "Bypass", "-File", ps])
+        else:
+            print("[update] update_windows.ps1 absent — relance la tache a la main :")
+            print("         Stop-ScheduledTask -TaskName juxu ; Start-ScheduledTask -TaskName juxu")
+    else:
+        print("[update] relance le service/daemon manuellement pour charger le nouveau code.")
+    print("[update] termine.")
+
+
 def main():
     p = argparse.ArgumentParser(
         prog="juxu",
@@ -147,7 +175,8 @@ def main():
     sub.add_parser("risk", help="liste priorisee (le plus dangereux d'abord)")
     sub.add_parser("report", help="genere report.html")
     sub.add_parser("watch", help="suit le journal en direct")
-    sub.add_parser("upgrade", help="met a jour juxu (git pull)")
+    sub.add_parser("upgrade", help="met a jour juxu (git pull simple)")
+    sub.add_parser("update", help="mise a jour complete : pull + reinstall + relance la tache")
 
     a = p.parse_args()
 
@@ -155,6 +184,8 @@ def main():
         _watch(); return
     if a.cmd == "upgrade":
         _upgrade(); return
+    if a.cmd == "update":
+        _update(); return
     if a.cmd == "daemon":
         run_daemon(a.workers); return
     if a.cmd == "serve":
