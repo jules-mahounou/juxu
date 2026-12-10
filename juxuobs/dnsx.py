@@ -10,7 +10,7 @@ Un domaine avec MX mais sans SPF/DMARC est facilement usurpable pour du phishing
 100 % passif.
 """
 
-from .core import db, log, http_json
+from .core import db, log, http_json, setting, set_setting
 
 DOH = "https://dns.google/resolve?name={}&type={}"
 
@@ -57,6 +57,13 @@ def posture(c, limit=None):
     """Calcule MX/SPF/DMARC. Traite les domaines jamais evalues ET re-teste
     ceux figes a tout-a-zero (symptome d'un ancien echec reseau cache).
     dmarc=1 seulement si la politique applique vraiment (quarantine/reject)."""
+    # Migration unique : la logique DMARC a change (p=none n'est plus "protege").
+    # On vide une seule fois la posture pour tout re-evaluer proprement.
+    if setting(c, "migr.email_v2", "") != "1":
+        c.execute("DELETE FROM email_posture")
+        set_setting(c, "migr.email_v2", "1")
+        log("[dns] migration : re-evaluation complete de la posture email "
+            "(nouvelle logique DMARC p=none).")
     q = ("SELECT name FROM domains WHERE name NOT IN "
          "(SELECT domain FROM email_posture) "
          "UNION "
