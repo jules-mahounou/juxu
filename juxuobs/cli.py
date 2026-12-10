@@ -13,7 +13,8 @@ import argparse
 import subprocess
 
 from .core import db, log, LOG, BASE, is_active
-from . import ipscan, ct, dnsx, tls, cve, leaks, geo, report, serve, vault
+from . import (ipscan, ct, dnsx, tls, cve, leaks, geo, report, serve, vault,
+               expired, paramurls)
 
 RESCAN_DAYS = 7
 
@@ -32,6 +33,8 @@ def _pipeline(workers=10):
         ("tls",   lambda: tls.audit(c)),
         ("cve",   lambda: cve.enrich(c)),
         ("leaks", lambda: leaks.hunt(c)),
+        ("expired",   lambda: expired.check(c)),
+        ("paramurls", lambda: paramurls.collect(c)),
     ]
     for nom, fn in steps:
         if not is_active(c, nom):
@@ -101,6 +104,8 @@ def main():
     sub.add_parser("email", help="[dns] posture MX/SPF/DMARC des domaines")
     sub.add_parser("tls", help="[tls] hygiene des certificats (handshake leger)")
     sub.add_parser("cve", help="[cve] gravite via CVEDB (CVSS/EPSS/KEV)")
+    sub.add_parser("expired", help="[expired] domaines expires (RDAP, passif)")
+    sub.add_parser("paramurls", help="[paramurls] URLs a parametres (Wayback, passif)")
     sub.add_parser("geo", help="[geo] geolocalise les hotes actifs (pour la carte)")
     lk = sub.add_parser("leaks", help="[leaks] secrets .bj sur GitHub (jeton requis)")
     lk.add_argument("--domain", help="cible un domaine precis, ex: exemple.bj")
@@ -174,6 +179,10 @@ def main():
             tls.audit(c)
         elif a.cmd == "cve":
             cve.enrich(c)
+        elif a.cmd == "expired":
+            expired.check(c)
+        elif a.cmd == "paramurls":
+            paramurls.collect(c)
         elif a.cmd == "geo":
             geo.enrich(c)
         elif a.cmd == "leaks":

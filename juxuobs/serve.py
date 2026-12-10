@@ -73,6 +73,13 @@ def payload():
             "WHERE mx=1 AND (spf=0 OR dmarc=0) LIMIT 2000")]
         leaks = [{"repo": r, "path": p, "url": u} for r, p, u in c.execute(
             "SELECT repo,path,url FROM leaks LIMIT 2000")]
+        expired_rows = [{"domain": d, "expiry": e, "status": s}
+                        for d, e, s in c.execute(
+            "SELECT domain,expiry,status FROM domain_reg "
+            "WHERE status IN ('expire','bientot') ORDER BY expiry LIMIT 2000")]
+        param_rows = [{"url": u, "domain": dm, "params": p}
+                      for u, dm, p in c.execute(
+            "SELECT url,domain,params FROM param_urls ORDER BY domain LIMIT 5000")]
         cfg = {
             "modules": [{"name": m, "level": lvl,
                          "enabled": setting(c, f"enabled.{m}", "0") == "1"}
@@ -85,7 +92,8 @@ def payload():
                 "domains": domains, "certs": certs, "mails": mails,
                 "leaks": leaks, "secrets": vault.listing(masked=True),
                 "cvemap": cve_rows, "config": cfg,
-                "db_exposed": db_exposed, "risky_subs": risky_subs}
+                "db_exposed": db_exposed, "risky_subs": risky_subs,
+                "expired": expired_rows, "paramurls": param_rows}
     finally:
         c.close()
 
@@ -217,6 +225,12 @@ PAGE = r"""<!doctype html><html lang="fr"><head><meta charset="utf-8">
     rows:d=>(d.db_exposed||[]).map(x=>[H(`<a class="hostlink" data-ip="${x.ip}">${x.ip}</a>`),x.port,x.service,x.city,x.org])},
   sousdom:{sec:'data',label:'Sous-domaines sensibles',cnt:d=>(d.risky_subs||[]).length,
     cols:['Sous-domaine','IP'],rows:d=>(d.risky_subs||[]).map(x=>[x.name,x.ip])},
+  expired:{sec:'data',label:'Domaines expires',cnt:d=>(d.expired||[]).length,bad:true,
+    cols:['Domaine','Expiration','Statut'],
+    rows:d=>(d.expired||[]).map(x=>[x.domain,x.expiry,H(`<span class="pill ${x.status==='expire'?'bad':'warn'}">${x.status}</span>`)])},
+  paramurls:{sec:'data',label:'URLs a parametres',cnt:d=>(d.paramurls||[]).length,
+    cols:['URL','Parametres'],
+    rows:d=>(d.paramurls||[]).map(x=>[H(`<a href="${esc(x.url)}" target="_blank" class="hostlink">${esc(x.url).slice(0,90)}</a>`),x.params])},
   secrets:{sec:'cfg',label:'Cles / secrets',cnt:d=>(d.secrets||[]).length},
   reglages:{sec:'cfg',label:'Reglages',cnt:d=>(d.config?d.config.modules.length:0)},
  };

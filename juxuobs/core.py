@@ -32,22 +32,32 @@ UA = "juxu-observatoire/2.0 (+https://github.com/jules-mahounou/juxu)"
 # L'utilisateur regle enabled/horaires depuis le dash ; le niveau, lui, ne
 # bouge pas (c'est une garantie, pas une preference).
 MODULES = {
-    "ip":    "passive",
-    "geo":   "passive",
-    "ct":    "passive",
-    "dns":   "passive",
-    "cve":   "passive",
-    "leaks": "passive",
-    "tls":   "light_contact",
+    "ip":          "passive",
+    "geo":         "passive",
+    "ct":          "passive",
+    "dns":         "passive",
+    "cve":         "passive",
+    "leaks":       "passive",
+    "expired":     "passive",        # RDAP : domaines expires (annuaire public)
+    "paramurls":   "passive",        # Wayback : URLs a parametres (archive publique)
+    "tls":         "light_contact",
+    "dirlist":     "light_contact",  # directory listing "Index of /"
+    "sensitive":   "light_contact",  # fichiers sensibles (.env, .git...)
+    "fingerprint": "light_contact",  # empreinte de version via en-tetes
+    "winsvc":      "local",          # services Windows de la machine locale
+    "logwatch":    "local",          # evenements de securite locaux
 }
+
+# Modules actifs par defaut = comportement historique. TOUT nouveau module arrive
+# DESACTIVE : rien de nouveau ne tourne tant que l'utilisateur ne l'active pas.
+_ON_BY_DEFAULT = {"ip", "geo", "ct", "dns", "cve", "leaks"}
 
 # Valeurs par defaut, ecrites UNE fois (INSERT OR IGNORE) a la creation de la base.
 _DEFAULT_SETTINGS = {
     "light_contact_master": "0",   # disjoncteur global du contact leger
     "active_until":         "",    # "" = permanent ; sinon "AAAA-MM-JJ HH:MM:SS"
     "tls.verify_auto":      "0",   # ton reglage certifs devient parametrable
-    **{f"enabled.{m}": ("1" if lvl == "passive" else "0")
-       for m, lvl in MODULES.items()},
+    **{f"enabled.{m}": ("1" if m in _ON_BY_DEFAULT else "0") for m in MODULES},
 }
 
 # Ports de bases de donnees qui ne devraient JAMAIS etre exposes a Internet.
@@ -129,6 +139,29 @@ def db():
 
     CREATE TABLE IF NOT EXISTS settings(
         key TEXT PRIMARY KEY, value TEXT);
+
+    CREATE TABLE IF NOT EXISTS domain_reg(
+        domain TEXT PRIMARY KEY, expiry TEXT, status TEXT, checked_at TEXT);
+
+    CREATE TABLE IF NOT EXISTS param_urls(
+        url TEXT PRIMARY KEY, domain TEXT, params TEXT, found_at TEXT);
+
+    CREATE TABLE IF NOT EXISTS dir_listing(
+        url TEXT PRIMARY KEY, domain TEXT, checked_at TEXT);
+
+    CREATE TABLE IF NOT EXISTS sensitive_files(
+        url TEXT PRIMARY KEY, domain TEXT, kind TEXT, checked_at TEXT);
+
+    CREATE TABLE IF NOT EXISTS fingerprints(
+        domain TEXT PRIMARY KEY, server TEXT, powered_by TEXT,
+        generator TEXT, checked_at TEXT);
+
+    CREATE TABLE IF NOT EXISTS win_services(
+        name TEXT PRIMARY KEY, display TEXT, state TEXT,
+        start_type TEXT, checked_at TEXT);
+
+    CREATE TABLE IF NOT EXISTS sec_events(
+        id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT, detail TEXT, at TEXT);
     """)
     for k, v in _DEFAULT_SETTINGS.items():
         c.execute("INSERT OR IGNORE INTO settings(key, value) VALUES(?, ?)", (k, v))

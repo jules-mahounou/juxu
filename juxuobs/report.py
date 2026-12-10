@@ -54,8 +54,11 @@ def stats(c):
     print(f"  Certificats a probleme : {certko}")
     print(f"  CVE enrichies          : {cv}  (KEV: {kev})")
     print(f"  Fuites GitHub possibles: {leak}")
+    exp_cnt = _count(c, "domain_reg WHERE status IN ('expire','bientot')")
     print(f"  BDD exposees           : {_db_exposed_count(c)}")
     print(f"  Sous-domaines sensibles: {_risky_subs_count(c)}")
+    print(f"  Domaines expires       : {exp_cnt}")
+    print(f"  URLs a parametres      : {_count(c, 'param_urls')}")
 
 
 def status(c):
