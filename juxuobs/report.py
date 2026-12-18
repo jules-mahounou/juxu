@@ -248,8 +248,11 @@ def _looks_ip(s):
         return False
 
 
-def _host_block(c, ip, idx, facts, pots):
-    """Ajoute les faits/potentiels d'une IP (ports, logiciels, CVE)."""
+def _host_block(c, ip, idx, cat, pots):
+    """Signaux d'une IP. Les ports/logiciels viennent d'un catalogue tiers
+    (Shodan) : date + point de vue donnes -> ce sont des OBSERVATIONS datees
+    (liste `cat`), pas l'etat courant. Un port 'ouvert' peut etre filtre depuis
+    ailleurs ou avoir change. Les CVE restent des [POTENTIEL]."""
     row = c.execute("SELECT ports,cpes,vulns,checked_at FROM hosts "
                     "WHERE ip=? AND has_data=1", (ip,)).fetchone()
     if not row:
@@ -257,17 +260,19 @@ def _host_block(c, ip, idx, facts, pots):
     ports, cpes, vulns, checked = row
     g = c.execute("SELECT city,org FROM geo WHERE ip=?", (ip,)).fetchone()
     loc = f" — {g[0]} / {g[1]}" if g and (g[0] or g[1]) else ""
-    src = f"Shodan InternetDB, vu le {checked}"
+    conf = "a confirmer (peut etre filtre depuis ailleurs, ou obsolete)"
     pl = json.loads(ports)
     if pl:
-        facts.append((f"{ip}{loc} : ports ouverts {pl}", src))
+        cat.append((f"{ip}{loc} : ports {pl} signalés ouverts",
+                    f"Shodan InternetDB le {checked} — {conf}"))
     for p in pl:
         if p in DB_PORTS:
-            facts.append((f"{ip} : port base de données {p} ({DB_PORTS[p]}) "
-                          "exposé à Internet", src))
+            cat.append((f"{ip} : port base de données {p} ({DB_PORTS[p]}) "
+                        "signalé ouvert", f"Shodan InternetDB le {checked} — {conf}"))
     cp = json.loads(cpes)
     if cp:
-        facts.append((f"{ip} : logiciels annoncés {cp}", src))
+        cat.append((f"{ip} : logiciels annoncés {cp}",
+                    f"Shodan InternetDB le {checked} — bannière au moment du scan"))
     for label, cvss, epss, kev, v in rank_cves(idx, json.loads(vulns)):
         pots.append((f"{ip} : {v} — {label}", CVE_CAVEAT))
 
@@ -279,10 +284,10 @@ def disclose(c, target):
     puisse montrer."""
     target = target.strip().lower().rstrip(".")
     idx = _cve_index(c)
-    facts, pots = [], []
+    facts, cat, pots = [], [], []
 
     if _looks_ip(target):
-        _host_block(c, target, idx, facts, pots)
+        _host_block(c, target, idx, cat, pots)
     else:
         d = c.execute("SELECT ip,source,ct_not_after,last_seen FROM domains "
                       "WHERE name=?", (target,)).fetchone()
@@ -319,7 +324,7 @@ def disclose(c, target):
             facts.append((f"fichier sensible exposé ({kind}) : {url}",
                           f"page publique (contact léger), vu le {ch}"))
         if d and d[0]:
-            _host_block(c, d[0], idx, facts, pots)
+            _host_block(c, d[0], idx, cat, pots)
         for url, params in c.execute("SELECT url,params FROM param_urls "
                                      "WHERE domain=? LIMIT 20", (target,)):
             pots.append((f"URL à paramètres : {url} (params: {params})",
@@ -338,18 +343,25 @@ def disclose(c, target):
     print(f"RAPPORT D'OBSERVATION — {target}")
     print("Observé uniquement depuis des sources publiques. Aucun test n'a été")
     print("effectué sur vos systèmes. But : vous permettre de vérifier et corriger.\n")
-    if not facts and not pots:
+    if not facts and not cat and not pots:
         print("Rien en base pour cette cible (pas encore collectée, ou aucun signal).")
         return
-    print("--- FAITS (vérifiables par vous-même) ---")
-    for obs, src in facts or [("(aucun)", None)]:
-        print(f"  [FAIT] {obs}")
+    print("--- FAITS (vérifiables à l'identique par vous-même) ---")
+    for line, src in facts or [("(aucun)", None)]:
+        print(f"  [FAIT] {line}")
         if src:
             print(f"         source : {src}")
+    print("\n--- SIGNALÉ PAR UN CATALOGUE PUBLIC (daté, à confirmer) ---")
+    print("    Un catalogue voit la cible depuis SES scanners, à SA date : un port")
+    print("    « ouvert » peut être filtré depuis ailleurs, ou avoir changé depuis.")
+    for line, src in cat or [("(aucun)", None)]:
+        print(f"  [OBSERVÉ] {line}")
+        if src:
+            print(f"            source : {src}")
     print("\n--- POTENTIEL (à confirmer par un test AUTORISÉ, sous mandat) ---")
-    for obs, note in pots or [("(aucun)", None)]:
-        print(f"  [POTENTIEL] {obs}")
+    for line, note in pots or [("(aucun)", None)]:
+        print(f"  [POTENTIEL] {line}")
         if note:
             print(f"              {note}")
-    print("\nSeul l'observable public est listé ici. Confirmer un [POTENTIEL] exige")
-    print("votre autorisation écrite (test actif) — jamais sans.")
+    print("\nSeul l'observable public est listé ici. Confirmer un [OBSERVÉ] ou un")
+    print("[POTENTIEL] exige votre autorisation écrite (test actif) — jamais sans.")
