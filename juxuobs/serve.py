@@ -71,8 +71,11 @@ def payload():
         mails = [{"domain": d, "spf": s, "dmarc": m} for d, s, m in c.execute(
             "SELECT domain,spf,dmarc FROM email_posture "
             "WHERE mx=1 AND (spf=0 OR dmarc=0) LIMIT 2000")]
-        leaks = [{"repo": r, "path": p, "url": u} for r, p, u in c.execute(
-            "SELECT repo,path,url FROM leaks LIMIT 2000")]
+        leaks = [{"repo": r, "path": p, "url": u, "confidence": cf, "reason": rs}
+                 for r, p, u, cf, rs in c.execute(
+            "SELECT repo,path,url,COALESCE(confidence,'moyen'),"
+            "COALESCE(reason,'') FROM leaks ORDER BY CASE confidence "
+            "WHEN 'eleve' THEN 0 WHEN 'moyen' THEN 1 ELSE 2 END LIMIT 2000")]
         expired_rows = [{"domain": d, "expiry": e, "status": s}
                         for d, e, s in c.execute(
             "SELECT domain,expiry,status FROM domain_reg "
@@ -236,8 +239,8 @@ PAGE = r"""<!doctype html><html lang="fr"><head><meta charset="utf-8">
     cols:['Hote','Probleme','Jours'],rows:d=>d.certs.map(x=>[x.host,x.problem||'invalide',x.days??''])},
   mails:{sec:'data',label:'Email usurpable',cnt:d=>d.mails.length,
     cols:['Domaine','SPF','DMARC'],rows:d=>d.mails.map(x=>[x.domain,x.spf?'oui':'NON',x.dmarc?'oui':'NON'])},
-  leaks:{sec:'data',label:'Fuites GitHub',cnt:d=>d.leaks.length,bad:true,
-    cols:['Depot','Lien'],rows:d=>d.leaks.map(x=>[x.repo+'/'+x.path,H(`<a href="${x.url}" target="_blank" class="hostlink">ouvrir</a>`)])},
+  leaks:{sec:'data',label:'Fuites GitHub',cnt:d=>d.leaks.filter(x=>x.confidence!=='faible').length,bad:true,
+    cols:['Confiance','Depot','Raison','Lien'],rows:d=>d.leaks.filter(x=>x.confidence!=='faible').map(x=>[x.confidence||'moyen',x.repo+'/'+x.path,x.reason||'',H(`<a href="${x.url}" target="_blank" class="hostlink">ouvrir</a>`)])},
   bdd:{sec:'data',label:'BDD exposees',cnt:d=>(d.db_exposed||[]).length,bad:true,
     cols:['IP','Port','Service','Ville','Operateur'],
     rows:d=>(d.db_exposed||[]).map(x=>[H(`<a class="hostlink" data-ip="${x.ip}">${x.ip}</a>`),x.port,x.service,x.city,x.org])},

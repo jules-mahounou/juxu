@@ -166,6 +166,15 @@ def db():
     CREATE TABLE IF NOT EXISTS lc_seen(
         domain TEXT, module TEXT, at TEXT, PRIMARY KEY(domain, module));
     """)
+    # Migrations legeres : ajoute une colonne manquante sur une base deja creee
+    # (CREATE IF NOT EXISTS ne modifie pas une table existante).
+    def _ensure_col(table, col, decl):
+        have = [r[1] for r in c.execute(f"PRAGMA table_info({table})")]
+        if col not in have:
+            c.execute(f"ALTER TABLE {table} ADD COLUMN {col} {decl}")
+    # Niveau de confiance d'une fuite GitHub (eleve/moyen/faible) + justification.
+    _ensure_col("leaks", "confidence", "TEXT DEFAULT 'moyen'")
+    _ensure_col("leaks", "reason", "TEXT DEFAULT ''")
     for k, v in _DEFAULT_SETTINGS.items():
         c.execute("INSERT OR IGNORE INTO settings(key, value) VALUES(?, ?)", (k, v))
     c.commit()

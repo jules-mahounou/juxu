@@ -11,6 +11,7 @@ import json
 import time
 
 from .core import log, LOG, BASE, DB_PORTS, RISKY_SUBS
+from .severity import verdict, host_rank, rank_cves, CVE_CAVEAT
 
 
 def _cve_index(c):
@@ -45,6 +46,7 @@ def stats(c):
     cv     = _count(c, "cves")
     kev    = _count(c, "cves WHERE kev=1")
     leak   = _count(c, "leaks")
+    leak_hi = _count(c, "leaks WHERE confidence='eleve'")
     print("juxu — observatoire du Benin")
     print(f"  IP traitees            : {ip_tot}")
     print(f"  IP actives             : {ip_act}")
@@ -53,7 +55,7 @@ def stats(c):
     print(f"  Domaines usurpables    : {usurp}")
     print(f"  Certificats a probleme : {certko}")
     print(f"  CVE enrichies          : {cv}  (KEV: {kev})")
-    print(f"  Fuites GitHub possibles: {leak}")
+    print(f"  Fuites GitHub possibles: {leak}  (credibles: {leak_hi})")
     exp_cnt = _count(c, "domain_reg WHERE status IN ('expire','bientot')")
     print(f"  BDD exposees           : {_db_exposed_count(c)}")
     print(f"  Sous-domaines sensibles: {_risky_subs_count(c)}")
@@ -75,6 +77,7 @@ def status(c):
 
 
 def hits(c, a):
+    """Services trouves, tries par priorite reelle (KEV > EPSS > CVSS)."""
     idx = _cve_index(c)
     rows = []
     for ip, ports, cpes, vulns in c.execute(
@@ -86,15 +89,16 @@ def hits(c, a):
             continue
         if a.search and a.search.lower() not in (cpes + vulns).lower():
             continue
-        score = max([idx.get(v, (0, 0, 0))[0] for v in vl], default=0)
-        kev = any(idx.get(v, (0, 0, 0))[2] for v in vl)
-        rows.append((kev, score, ip, json.loads(ports), vl))
-    rows.sort(key=lambda r: (r[0], r[1]), reverse=True)
-    for kev, score, ip, ports, vl in rows:
-        tag = "[KEV] " if kev else (f"[CVSS {score}] " if score else "")
-        line = f"{tag}{ip}  ports={ports}"
+        rank, epss, cvss, kev = host_rank(idx, vl)
+        label = verdict(kev, cvss, epss)[1] if vl else ""
+        rows.append((rank, epss, cvss, ip, json.loads(ports), vl, label))
+    rows.sort(key=lambda r: (r[0], r[1], r[2]), reverse=True)
+    if vl_any := any(r[5] for r in rows):
+        print(f"(CVE = {CVE_CAVEAT})\n")
+    for rank, epss, cvss, ip, ports, vl, label in rows:
+        line = (f"[{label}] " if label else "") + f"{ip}  ports={ports}"
         if vl:
-            line += f"  CVE={vl[:5]}"
+            line += f"  CVE(potentiel)={vl[:5]}"
         print(line)
 
 
@@ -118,28 +122,31 @@ def host(c, ip):
         print("  CVE       : aucune")
         return
     idx = _cve_index(c)
-    rows = sorted(((idx.get(v, (0, 0, 0))[2], idx.get(v, (0, 0, 0))[0],
-                    idx.get(v, (0, 0, 0))[1], v) for v in vl), reverse=True)
-    print(f"  CVE ({len(vl)}) :")
-    for kev, cvss, epss, v in rows:
-        tag = "[KEV] " if kev else ""
-        detail = f"CVSS={cvss} EPSS={epss}" if cvss or epss else "(lance 'juxu cve' pour la gravité)"
-        print(f"    {tag}{v}  {detail}")
+    print(f"  CVE ({len(vl)}, triées par priorité réelle) :")
+    print(f"    [!] {CVE_CAVEAT}")
+    for label, cvss, epss, kev, v in rank_cves(idx, vl):
+        detail = f"  [CVSS {cvss:g} · EPSS {epss:.0%}]" if (cvss or epss) \
+            else "  (lance 'juxu cve' pour la gravité)"
+        print(f"    {v}  ->  {label}{detail}")
 
 
 def risk(c):
-    """La liste priorisee : le plus dangereux d'abord."""
-    print("=== PRIORITE 1 — vulnerabilites activement exploitees (KEV) ===")
+    """La liste priorisee : le plus dangereux d'abord (KEV, puis EPSS eleve)."""
     idx = _cve_index(c)
-    kevs = {v for v, (_, _, k) in idx.items() if k}
-    any_kev = False
+    # Danger reel = KEV OU EPSS >= 0.5. Le CVSS seul ne suffit PAS (bruit).
+    hot = {v for v, (cvss, epss, k) in idx.items()
+           if k or (epss or 0) >= 0.50}
+    print("=== PRIORITE 1 — vulnerabilites a traiter (KEV ou EPSS eleve) ===")
+    print(f"    [!] {CVE_CAVEAT}")
+    any_hot = False
     for ip, vulns in c.execute("SELECT ip,vulns FROM hosts WHERE vulns != '[]'"):
-        bad = [v for v in json.loads(vulns) if v in kevs]
+        bad = [v for v in json.loads(vulns) if v in hot]
         if bad:
-            any_kev = True
-            print(f"  {ip}  -> {bad}")
-    if not any_kev:
-        print("  (aucune pour l'instant)")
+            any_hot = True
+            for label, cvss, epss, kev, v in rank_cves(idx, bad):
+                print(f"  {ip}  {v}  ->  {label}")
+    if not any_hot:
+        print("  (aucune pour l'instant — le reste des CVE est du bruit probable)")
 
     print("\n=== PRIORITE 2 — certificats invalides / expires ===")
     rows = c.execute("SELECT host,problem,days_left FROM tls_certs "
@@ -159,12 +166,23 @@ def risk(c):
     if not rows:
         print("  (aucun pour l'instant)")
 
-    print("\n=== PRIORITE 4 — fuites de secrets GitHub ===")
-    rows = c.execute("SELECT repo,path,url FROM leaks").fetchall()
-    for repo, path, url in rows[:30]:
-        print(f"  {repo}/{path}  -> {url}")
+    print("\n=== PRIORITE 4 — fuites de secrets GitHub (credibles d'abord) ===")
+    rows = c.execute(
+        "SELECT repo,path,url,COALESCE(confidence,'moyen'),COALESCE(reason,'') "
+        "FROM leaks ORDER BY CASE confidence WHEN 'eleve' THEN 0 "
+        "WHEN 'moyen' THEN 1 ELSE 2 END").fetchall()
+    shown = [r for r in rows if r[3] != "faible"]
+    for repo, path, url, conf, reason in shown[:30]:
+        print(f"  [{conf}] {repo}/{path}  -> {url}")
+        if reason:
+            print(f"           ({reason})")
+    hidden = len(rows) - len(shown)
     if not rows:
         print("  (aucune, ou module non active)")
+    elif not shown:
+        print("  (aucune credible — que du bruit type placeholder/exemple)")
+    if hidden:
+        print(f"  … {hidden} occurrence(s) 'faible' masquee(s) (placeholder/exemple/test).")
 
 
 def html(c):
@@ -219,3 +237,119 @@ Genere le {time.strftime('%Y-%m-%d %H:%M')}.</div>
         f.write(page)
     log(f"[report] rapport ecrit : {out}")
     return out
+
+
+def _looks_ip(s):
+    import ipaddress
+    try:
+        ipaddress.ip_address(s)
+        return True
+    except ValueError:
+        return False
+
+
+def _host_block(c, ip, idx, facts, pots):
+    """Ajoute les faits/potentiels d'une IP (ports, logiciels, CVE)."""
+    row = c.execute("SELECT ports,cpes,vulns,checked_at FROM hosts "
+                    "WHERE ip=? AND has_data=1", (ip,)).fetchone()
+    if not row:
+        return
+    ports, cpes, vulns, checked = row
+    g = c.execute("SELECT city,org FROM geo WHERE ip=?", (ip,)).fetchone()
+    loc = f" — {g[0]} / {g[1]}" if g and (g[0] or g[1]) else ""
+    src = f"Shodan InternetDB, vu le {checked}"
+    pl = json.loads(ports)
+    if pl:
+        facts.append((f"{ip}{loc} : ports ouverts {pl}", src))
+    for p in pl:
+        if p in DB_PORTS:
+            facts.append((f"{ip} : port base de données {p} ({DB_PORTS[p]}) "
+                          "exposé à Internet", src))
+    cp = json.loads(cpes)
+    if cp:
+        facts.append((f"{ip} : logiciels annoncés {cp}", src))
+    for label, cvss, epss, kev, v in rank_cves(idx, json.loads(vulns)):
+        pots.append((f"{ip} : {v} — {label}", CVE_CAVEAT))
+
+
+def disclose(c, target):
+    """Rapport factuel pour un mainteneur : UNIQUEMENT de l'observable public,
+    chaque ligne avec sa source et sa date. Les inférences sont marquées
+    [POTENTIEL] et renvoyées au test autorisé. Rien n'est affirmé qu'on ne
+    puisse montrer."""
+    target = target.strip().lower().rstrip(".")
+    idx = _cve_index(c)
+    facts, pots = [], []
+
+    if _looks_ip(target):
+        _host_block(c, target, idx, facts, pots)
+    else:
+        d = c.execute("SELECT ip,source,ct_not_after,last_seen FROM domains "
+                      "WHERE name=?", (target,)).fetchone()
+        if d:
+            ip, srcd, _nota, last = d
+            facts.append((f"domaine {target} connu publiquement"
+                          + (f", résout vers {ip}" if ip else ""),
+                          f"{srcd or 'crt.sh'}, vu le {last or '?'}"))
+        em = c.execute("SELECT mx,spf,dmarc,checked_at FROM email_posture "
+                       "WHERE domain=?", (target,)).fetchone()
+        if em and em[0] and (not em[1] or not em[2]):
+            manque = ", ".join(x for x, ok in (("SPF", em[1]), ("DMARC", em[2])) if not ok)
+            facts.append((f"{target} reçoit du mail (MX) mais sans {manque} "
+                          "— usurpation d'expéditeur possible",
+                          f"DNS public, vu le {em[3]}"))
+        t = c.execute("SELECT valid,days_left,problem,checked_at FROM tls_certs "
+                      "WHERE host=?", (target,)).fetchone()
+        if t and (t[2] or t[0] == 0):
+            left = f" (expire dans {t[1]} j)" if t[1] is not None else ""
+            facts.append((f"{target} : certificat TLS — {t[2] or 'invalide'}{left}",
+                          f"transparence des certificats / handshake, vu le {t[3]}"))
+        fp = c.execute("SELECT server,powered_by,generator,checked_at FROM "
+                       "fingerprints WHERE domain=?", (target,)).fetchone()
+        if fp and any(fp[:3]):
+            srvv = ", ".join(x for x in fp[:3] if x)
+            facts.append((f"{target} : versions annoncées dans les en-têtes — {srvv}",
+                          f"en-tête HTTP (contact léger), vu le {fp[3]}"))
+        for url, ch in c.execute("SELECT url,checked_at FROM dir_listing "
+                                 "WHERE domain=?", (target,)):
+            facts.append((f"listing de répertoire ouvert : {url}",
+                          f"page publique (contact léger), vu le {ch}"))
+        for url, kind, ch in c.execute("SELECT url,kind,checked_at FROM "
+                                       "sensitive_files WHERE domain=?", (target,)):
+            facts.append((f"fichier sensible exposé ({kind}) : {url}",
+                          f"page publique (contact léger), vu le {ch}"))
+        if d and d[0]:
+            _host_block(c, d[0], idx, facts, pots)
+        for url, params in c.execute("SELECT url,params FROM param_urls "
+                                     "WHERE domain=? LIMIT 20", (target,)):
+            pots.append((f"URL à paramètres : {url} (params: {params})",
+                         "surface à tester pour injection — AUCUNE vulnérabilité "
+                         "confirmée (simple candidat)"))
+        like = f"%{target}%"
+        for repo, path, url, conf, reason in c.execute(
+                "SELECT repo,path,url,COALESCE(confidence,'moyen'),"
+                "COALESCE(reason,'') FROM leaks WHERE url LIKE ? OR repo LIKE ? "
+                "OR path LIKE ?", (like, like, like)):
+            if conf == "faible":
+                continue
+            facts.append((f"secret potentiel ({conf}) dans un dépôt public : "
+                          f"{repo}/{path} — {url}", f"GitHub code search ({reason})"))
+
+    print(f"RAPPORT D'OBSERVATION — {target}")
+    print("Observé uniquement depuis des sources publiques. Aucun test n'a été")
+    print("effectué sur vos systèmes. But : vous permettre de vérifier et corriger.\n")
+    if not facts and not pots:
+        print("Rien en base pour cette cible (pas encore collectée, ou aucun signal).")
+        return
+    print("--- FAITS (vérifiables par vous-même) ---")
+    for obs, src in facts or [("(aucun)", None)]:
+        print(f"  [FAIT] {obs}")
+        if src:
+            print(f"         source : {src}")
+    print("\n--- POTENTIEL (à confirmer par un test AUTORISÉ, sous mandat) ---")
+    for obs, note in pots or [("(aucun)", None)]:
+        print(f"  [POTENTIEL] {obs}")
+        if note:
+            print(f"              {note}")
+    print("\nSeul l'observable public est listé ici. Confirmer un [POTENTIEL] exige")
+    print("votre autorisation écrite (test actif) — jamais sans.")

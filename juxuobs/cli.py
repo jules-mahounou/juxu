@@ -172,6 +172,10 @@ def main():
     h.add_argument("--search")
     ho = sub.add_parser("host", help="detail d'une IP (ports + CVE + geo)")
     ho.add_argument("ip")
+    dc = sub.add_parser("disclose", help="rapport factuel pour un mainteneur "
+                                         "(domaine ou IP) : faits sources+dates, "
+                                         "inferences marquees [POTENTIEL]")
+    dc.add_argument("target", help="ex: exemple.bj  ou  41.x.x.x")
     sub.add_parser("risk", help="liste priorisee (le plus dangereux d'abord)")
     sub.add_parser("report", help="genere report.html")
     sub.add_parser("watch", help="suit le journal en direct")
@@ -247,6 +251,8 @@ def main():
             report.hits(c, a)
         elif a.cmd == "host":
             report.host(c, a.ip)
+        elif a.cmd == "disclose":
+            report.disclose(c, a.target)
         elif a.cmd == "risk":
             report.risk(c)
         elif a.cmd == "report":
